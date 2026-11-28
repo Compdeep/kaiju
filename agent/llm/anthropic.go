@@ -192,23 +192,22 @@ func buildAnthropicRequest(model string, req *ChatRequest) *anthropicRequest {
 		}
 	}
 
-	// Extract system messages
-	var systemParts []string
-	for _, m := range req.Messages {
-		if m.Role == "system" {
-			systemParts = append(systemParts, m.Content)
-		}
-	}
+	// The system prompt is the system messages at the start; a later one stays
+	// in its place as a note (system.go says why).
+	systemParts, rest := splitSystem(req.Messages)
 	if len(systemParts) > 0 {
 		aReq.System = strings.Join(systemParts, "\n\n")
 	}
 
-	// Convert non-system messages
-	for _, m := range req.Messages {
-		if m.Role == "system" {
+	// Two user turns in a row — a note before the current message — are sent
+	// as one, which is how the API reads them anyway.
+	for _, m := range rest {
+		am := convertMessageToAnthropic(m)
+		if n := len(aReq.Messages); n > 0 && am.Role == "user" && aReq.Messages[n-1].Role == "user" {
+			aReq.Messages[n-1].Content = append(anthropicBlocks(aReq.Messages[n-1].Content), anthropicBlocks(am.Content)...)
 			continue
 		}
-		aReq.Messages = append(aReq.Messages, convertMessageToAnthropic(m))
+		aReq.Messages = append(aReq.Messages, am)
 	}
 
 	// Convert tools
@@ -235,6 +234,20 @@ func buildAnthropicRequest(model string, req *ChatRequest) *anthropicRequest {
 }
 
 // convertMessageToAnthropic converts a single OpenAI message to Anthropic format.
+// anthropicBlocks is a message's content as blocks, text made one block.
+func anthropicBlocks(content any) []anthropicBlock {
+	switch c := content.(type) {
+	case []anthropicBlock:
+		return c
+	case string:
+		if c == "" {
+			return nil
+		}
+		return []anthropicBlock{{Type: "text", Text: c}}
+	}
+	return nil
+}
+
 func convertMessageToAnthropic(m Message) anthropicMessage {
 	switch {
 	// Assistant message with tool calls → content blocks

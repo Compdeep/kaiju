@@ -142,6 +142,13 @@ func (c *Client) StopsThinking(model string) bool {
  * param: model - the model id; empty falls back to the client's own.
  * return: the facts, and whether anything is known.
  */
+// ContextTokens is a model's whole window in tokens, prompt and reply
+// together; empty names the client's own model. Zero when it is not known.
+func (c *Client) ContextTokens(model string) int {
+	f, _ := c.facts(model)
+	return f.ContextTokens
+}
+
 func (c *Client) facts(model string) (ModelFacts, bool) {
 	if c == nil {
 		return ModelFacts{}, false

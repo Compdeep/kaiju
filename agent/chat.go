@@ -136,13 +136,18 @@ func (a *Agent) Converse(ctx context.Context, t ChatTurn) (ChatResult, error) {
 	// Beside, not inside: LoadChatHistory promises the turns verbatim because a
 	// roleplay thread needs them exact, so nothing is prefixed onto a message the
 	// way prefixAssistantHistory does for the executive.
-	if note := historyProvenanceNote(t.History); note != "" {
-		system += "\n\n" + note
-	}
+	//
+	// And just before the current message, not in the system prompt: the note
+	// says "2 turns back", which is different on every turn, and a system prompt
+	// that changes makes the provider read the whole conversation again instead
+	// of from its prompt cache.
 	var messages []llm.Message
 	if len(t.History) > 0 {
 		// History already ends with the current user message (stored, then loaded).
 		messages = append([]llm.Message{{Role: "system", Content: system}}, t.History...)
+		if note := historyProvenanceNote(t.History); note != "" {
+			messages = withRecall(messages, note)
+		}
 	} else {
 		messages = BuildMessagesWithHistory(system, t.Query, nil)
 	}

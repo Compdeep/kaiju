@@ -38,7 +38,7 @@ func (m *Manager) Compact(ctx context.Context, sessionID string) (string, error)
 		return "", fmt.Errorf("memory: session not found or not owned")
 	}
 
-	count, err := m.db.MessageCount(sessionID)
+	count, _, err := m.db.LiveMessageSize(sessionID)
 	if err != nil {
 		return "", err
 	}
@@ -74,7 +74,10 @@ func (m *Manager) Compact(ctx context.Context, sessionID string) (string, error)
 			{Role: "user", Content: formatted.String()},
 		},
 		Temperature: 0.3,
-		MaxTokens:   1024,
+		// The summary is what the model keeps of most of a conversation that
+		// filled its window, so it is given room; 1024 was written for a
+		// summary of twenty short messages.
+		MaxTokens:   4096,
 		ToolChoice:  "none", // no tools on this call; see prose.go
 	})
 	if err != nil {

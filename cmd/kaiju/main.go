@@ -791,7 +791,7 @@ func runChat() {
 			}
 			var history []llm.Message
 			if memMgr != nil && sessionID != "" {
-				history, _ = memMgr.LoadChatHistory(ctx, sessionID, 40)
+				history, _ = memMgr.LoadChatHistory(ctx, sessionID, 0)
 			}
 			cp, cm := ag.ChatModel()
 			// Apply the CLI /intent selection so the safety level gates chat tools

@@ -785,6 +785,9 @@ func fitCacheKey(key string) string {
 func (c *Client) askForCache(req *ChatRequest) {
 	if f, ok := c.facts(req.Model); ok && f.CacheOnRequest {
 		req.CacheControl = &CacheControl{Type: "ephemeral"}
+		// A system message after the start would be gathered ahead of the
+		// conversation by the provider, and the cache read stops there.
+		req.Messages = laterSystemAsUser(req.Messages)
 	}
 }
 

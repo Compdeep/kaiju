@@ -1,57 +1,92 @@
 package memory
 
 import (
+	"context"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Compdeep/kaiju/agent/llm"
+	"github.com/Compdeep/kaiju/internal/db"
 )
 
-// A long conversation must hand the planner its RECENT turns. LoadHistory used
-// GetMessages — ORDER BY created_at LIMIT, the OLDEST N — so a thread only had
-// to pass fifty messages for the opening to be kept and everything since,
-// including the turn being replied to, to be dropped. The comment on
-// GetRecentMessages says as much.
+func newTestManager(t *testing.T) (*Manager, *db.DB) {
+	t.Helper()
+	d, err := db.Open(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	t.Cleanup(func() { d.Close() })
+	if err := d.CreateSession("s1", "web", "u1", "t"); err != nil {
+		t.Fatalf("create session: %v", err)
+	}
+	return New(d, nil, "u1"), d
+}
+
+// A long conversation must hand the planner its RECENT turns, not its opening.
 func TestLoadHistoryKeepsTheTail(t *testing.T) {
 	src := readSourceFile(t, "manager.go")
 	fn := funcBody(t, src, "func (m *Manager) LoadHistory(")
 	if strings.Contains(fn, "m.db.GetMessages(") {
 		t.Error("LoadHistory windows to the OLDEST N again — a long chat loses the turn the user is replying to")
 	}
-	if !strings.Contains(fn, "m.db.GetRecentMessages(") {
-		t.Error("LoadHistory no longer takes the tail of the conversation")
+}
+
+// The conversation is sent whole and uncut, so each turn's request starts with
+// the one before it and the provider's prompt cache is read. A window that slid
+// or a message cut short changed that start on every turn.
+func TestHistoryIsWholeAndUncut(t *testing.T) {
+	m, d := newTestManager(t)
+	long := strings.Repeat("a", 5000) + "MIDDLE" + strings.Repeat("z", 5000)
+	for i := 0; i < 120; i++ {
+		role, content := "user", "question"
+		if i%2 == 1 {
+			role, content = "assistant", long
+		}
+		if _, err := d.AddMessage("s1", role, content); err != nil {
+			t.Fatalf("add: %v", err)
+		}
+	}
+	planner, err := m.LoadHistory(context.Background(), "s1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	chat, err := m.LoadChatHistory(context.Background(), "s1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, h := range map[string][]llm.Message{"planner": planner, "chat": chat} {
+		if len(h) != 120 {
+			t.Errorf("%s history has %d messages, want all 120", name, len(h))
+			continue
+		}
+		if !strings.Contains(h[len(h)-1].Content, "MIDDLE") {
+			t.Errorf("%s history cut a long message", name)
+		}
 	}
 }
 
-// A message that was shortened must not read like a message that ended there.
-func TestHeadTailNamesTheCut(t *testing.T) {
-	long := strings.Repeat("a", 500) + "MIDDLE" + strings.Repeat("z", 500)
-	got := headTail(long, 200)
-
-	if !strings.Contains(got, "cut") || !strings.Contains(got, "1006") {
-		t.Errorf("the gap is not named with the whole size: %q", got)
+// Compaction waits until the live messages near the model's window. It used to
+// count messages already summarised, so past 30 it ran on every turn.
+func TestShouldCompactMeasuresLiveMessagesAgainstTheWindow(t *testing.T) {
+	m, d := newTestManager(t)
+	for i := 0; i < 200; i++ {
+		d.AddMessage("s1", "user", "short")
 	}
-	if strings.Contains(got, "MIDDLE") {
-		t.Error("nothing was actually cut")
+	if due, _ := m.ShouldCompact("s1", ""); due {
+		t.Error("200 short messages compacted, far below the window")
 	}
-	// Both ends survive: a reply opens with what it found and closes with what
-	// it concluded.
-	if !strings.HasPrefix(got, "aaa") || !strings.HasSuffix(got, "zzz") {
-		t.Errorf("an end was lost: %.20q … %.20q", got, got[len(got)-20:])
+	big := strings.Repeat("x", defaultContextTok*bytesPerToken)
+	d.AddMessage("s1", "assistant", big)
+	if due, _ := m.ShouldCompact("s1", ""); !due {
+		t.Error("a conversation past the window was not compacted")
 	}
-}
-
-// Nothing is added to a message that fits.
-func TestHeadTailLeavesShortMessagesAlone(t *testing.T) {
-	const s = "a short reply"
-	if got := headTail(s, 2000); got != s {
-		t.Errorf("a short message was changed: %q", got)
+	// Once that message is stood for by a summary it no longer counts.
+	sum, _ := d.PrependMessage("s1", "system", "[Conversation summary]: s", 1)
+	if err := d.MarkCompacted("s1", 0, sum); err != nil {
+		t.Fatalf("mark: %v", err)
 	}
-}
-
-// The caps are named, not literals. 700 and 1300 were shorter than most answers
-// this engine writes, so nearly every turn arrived with its middle replaced.
-func TestHistoryCapsAreNamedAndRoomy(t *testing.T) {
-	if historyAssistantChars < 1500 || historyUserChars < 1500 {
-		t.Errorf("history caps are back to shredding ordinary turns: assistant=%d user=%d",
-			historyAssistantChars, historyUserChars)
+	if due, _ := m.ShouldCompact("s1", ""); due {
+		t.Error("compacted messages still counted, so it would compact every turn")
 	}
 }

@@ -172,3 +172,34 @@ func mustRecent(t *testing.T, d *DB, id string) []Message {
 	}
 	return m
 }
+
+// Messages a summary stands for are not counted as live: counting them kept a
+// long conversation over the compaction line for good.
+func TestLiveMessageSize_LeavesOutCompacted(t *testing.T) {
+	d := openTestDB(t)
+	seedConversation(t, d, "s1", 30)
+	summaryID, _ := d.PrependMessage("s1", "system", "[Conversation summary]: s", 1)
+	if err := d.MarkCompacted("s1", 10, summaryID); err != nil {
+		t.Fatalf("mark: %v", err)
+	}
+	n, size, err := d.LiveMessageSize("s1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n != 11 {
+		t.Errorf("live messages = %d, want 10 kept and the summary", n)
+	}
+	if want := 10*len("a-message") + len("[Conversation summary]: s"); size != want {
+		t.Errorf("live bytes = %d, want %d", size, want)
+	}
+}
+
+// No limit is every live message. It was 1000, so a conversation past that
+// lost its opening from what the model read, without a summary for it.
+func TestGetRecentMessages_NoLimitIsEverything(t *testing.T) {
+	d := openTestDB(t)
+	seedConversation(t, d, "s1", 1100)
+	if got := len(mustRecent(t, d, "s1")); got != 1100 {
+		t.Errorf("got %d messages, want 1100", got)
+	}
+}

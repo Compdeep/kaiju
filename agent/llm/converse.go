@@ -368,11 +368,13 @@ func buildConverseRequest(req *ChatRequest) *converseRequest {
 	out := &converseRequest{InferenceConfig: converseInference{
 		MaxTokens: req.MaxTokens, Temperature: req.Temperature, TopP: req.TopP,
 	}}
-	for _, m := range req.Messages {
-		if m.Role == "system" {
-			out.System = append(out.System, converseBlock{Text: m.Content})
-			continue
-		}
+	// The system prompt is the system messages at the start; a later one stays
+	// in its place as a note (system.go says why).
+	system, rest := splitSystem(req.Messages)
+	for _, t := range system {
+		out.System = append(out.System, converseBlock{Text: t})
+	}
+	for _, m := range rest {
 		role, blocks := converseTurn(m)
 		if len(blocks) == 0 {
 			continue

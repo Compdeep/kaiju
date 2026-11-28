@@ -251,9 +251,13 @@ func (d *DB) DeleteMessagesFrom(sessionID string, fromID int64) error {
 // (ORDER BY created_at LIMIT) — fine for the agent, but it drops the tail of a
 // long conversation, which is exactly what a chat/RP thread needs. This keeps
 // the tail instead.
+//
+// A limit of zero or less is every live message: the conversation is sent
+// whole, so each turn's request starts with the one before it and a provider's
+// prompt cache is read rather than written again.
 func (d *DB) GetRecentMessages(sessionID string, limit int) ([]Message, error) {
 	if limit <= 0 {
-		limit = 1000
+		limit = -1 // SQLite: no limit
 	}
 	rows, err := d.conn.Query(
 		`SELECT id, session_id, role, content, dag_trace, created_at, compacted_into FROM messages
@@ -342,6 +346,21 @@ func (d *DB) MessageCount(sessionID string) (int, error) {
 	var count int
 	err := d.conn.QueryRow(`SELECT COUNT(*) FROM messages WHERE session_id = ?`, sessionID).Scan(&count)
 	return count, err
+}
+
+/*
+ * LiveMessageSize is how many messages of a session are still sent to a model,
+ * and how many bytes they hold.
+ * desc: Compacted messages are left out: a summary stands for them. Counting
+ *       them too — as MessageCount does — kept a long conversation over the
+ *       compaction threshold for good, so it was compacted again on every turn.
+ * param: sessionID - the session to measure
+ * return: the live message count, their total bytes, and any error
+ */
+func (d *DB) LiveMessageSize(sessionID string) (count, bytes int, err error) {
+	err = d.conn.QueryRow(`SELECT COUNT(*), COALESCE(SUM(LENGTH(CAST(content AS BLOB))), 0)
+		FROM messages WHERE session_id = ? AND compacted_into = 0`, sessionID).Scan(&count, &bytes)
+	return count, bytes, err
 }
 
 /*

@@ -327,19 +327,21 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 		// per chat turn). Only the message WRITE below is shared.
 		if !chatLane {
 			// Load conversation history
-			if history, err := memMgr.LoadHistory(r.Context(), req.SessionID, 50); err == nil {
+			if history, err := memMgr.LoadHistory(r.Context(), req.SessionID, 0); err == nil {
 				trigger.History = history
 			}
 
-			// Inject long-term memory context as a system message at the head
+			// Inject long-term memory context as a system message at the END
 			// of the history slice. From here on, memory is opaque conversation
 			// data — execution-layer code may READ trigger.History but never
 			// distinguishes "real history" from "injected memory."
+			//
+			// The end, not the head: what is recalled can differ from turn to
+			// turn, and anything that changes ahead of the conversation makes
+			// the provider read the whole conversation again instead of from
+			// its prompt cache.
 			if ltCtx, err := memMgr.InjectLongTermContext(r.Context()); err == nil && ltCtx != "" {
-				trigger.History = append(
-					[]llm.Message{{Role: "system", Content: ltCtx}},
-					trigger.History...,
-				)
+				trigger.History = append(trigger.History, llm.Message{Role: "system", Content: ltCtx})
 			}
 		}
 
@@ -441,7 +443,7 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 		// current message was already stored above, so it's the last turn here.
 		var history []llm.Message
 		if memMgr != nil {
-			history, _ = memMgr.LoadChatHistory(ctx, req.SessionID, 40)
+			history, _ = memMgr.LoadChatHistory(ctx, req.SessionID, 0)
 		}
 		// If the classifier escalates this turn to the agent, the sub-run is a copy
 		// of `trigger` (ChatTurn.Base). Put the conversation history on it so the
@@ -482,7 +484,7 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 			// Keep the chat lane's memory bounded: summarise old turns into a
 			// [Conversation summary] system message (which LoadChatHistory then
 			// carries), so long threads aren't truncated to a goldfish window.
-			if shouldCompact, _ := memMgr.ShouldCompact(req.SessionID); shouldCompact {
+			if shouldCompact, _ := memMgr.ShouldCompact(req.SessionID, cm); shouldCompact {
 				go memMgr.Compact(context.Background(), req.SessionID)
 			}
 		}
@@ -499,7 +501,7 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 			// the chat lane loads this too, and a turn re-routed here from chat_mode
 			// (see the precedence guard above) would otherwise lose its history.
 			if memMgr != nil && len(trigger.History) == 0 && req.SessionID != "" {
-				trigger.History, _ = memMgr.LoadChatHistory(ctx, req.SessionID, 40)
+				trigger.History, _ = memMgr.LoadChatHistory(ctx, req.SessionID, 0)
 			}
 			visionSystem := agent.ComposeSystemPrompt(a.agent.SoulPrompt(), prompt.Vision)
 			msgs := agent.BuildMessagesWithHistory(visionSystem, req.Query, trigger.History)
@@ -568,7 +570,7 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 			log.Printf("[api] failed to store assistant message (%s): %v", trigger.ID, serr)
 		}
 		answerID = id
-		if shouldCompact, _ := memMgr.ShouldCompact(req.SessionID); shouldCompact {
+		if shouldCompact, _ := memMgr.ShouldCompact(req.SessionID, ""); shouldCompact {
 			go memMgr.Compact(context.Background(), req.SessionID)
 		}
 	}

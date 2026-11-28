@@ -71,26 +71,23 @@ const (
 	// TypeProcedural is the memory type for planned future actions.
 	TypeProcedural = "procedural"
 
-	// DefaultCompactThreshold is the message count above which auto-compaction triggers.
-	DefaultCompactThreshold = 30
 	// CompactKeepRecent is the number of recent messages preserved during compaction.
 	CompactKeepRecent = 10
-	// DefaultMaxHistory is the default maximum number of messages to load for history.
-	DefaultMaxHistory = 50
 
-	// How much of one prior turn survives into the next.
+	// A conversation is sent to the model whole, and only ever grows at its end,
+	// so each turn's request starts with the previous turn's and a provider's
+	// prompt cache is read instead of written again. A window that slid, a cut
+	// in an old message, or a summary rewritten every turn each changed that
+	// start and paid for the whole conversation again.
 	//
-	// These were 700 and 1300, which is shorter than most answers this engine
-	// writes — so nearly every assistant turn reached the planner with its
-	// middle replaced by "...". A reader cannot tell that from a summary, and
-	// the run behaves as though the earlier turn had been summarised when it was
-	// merely cut.
-	//
-	// Raised to roughly three times, which still bounds the worst case: fifty
-	// messages at these sizes is under 150k characters, and a conversation only
-	// approaches that if every turn is long.
-	historyAssistantChars = 2000
-	historyUserChars      = 3000
+	// So it is compacted only when it nears the model's window: once the live
+	// messages pass compactShare of it. That is one cache write per compaction,
+	// not one per turn. Size is estimated at bytesPerToken, which is low for
+	// English (about four) and right for Japanese (three bytes a character), so
+	// the estimate errs towards compacting early rather than overflowing.
+	compactShare      = 0.7
+	bytesPerToken     = 3
+	defaultContextTok = 128000
 )
 
 /*
@@ -147,43 +144,14 @@ func (m *Manager) ListSessions(limit int) ([]db.Session, error) {
  * desc: Fetches messages for the session, verifies ownership, and converts them to LLM message format. Returns nil if session is not found or not owned.
  * param: ctx - request context
  * param: sessionID - the session to load history from
- * param: maxMessages - maximum number of messages to retrieve
+ * param: maxMessages - the most recent messages to retrieve; zero or less for every live one
  * return: the message list and any error
  */
-/*
- * headTail keeps the beginning and the end of a message, marking the gap.
- * desc: The middle is what a later turn is least likely to need — a reply opens
- *       with what it found and closes with what it concluded, and the working
- *       is in between.
- *
- *       The marker names the cut and the whole size, so a stage reading this can
- *       tell a message that was shortened from one that ended there. A bare
- *       "..." cannot be told apart from text, which cost this engine three wrong
- *       diagnoses in one run.
- * param: s - the message.
- * param: max - the most to keep, in characters.
- * return: the message, or its two ends with the gap named.
- */
-func headTail(s string, max int) string {
-	if len(s) <= max {
-		return s
-	}
-	head := max * 3 / 4
-	tail := max - head
-	return s[:head] +
-		fmt.Sprintf("\n…[cut %d of %d chars from the middle]\n", len(s)-max, len(s)) +
-		s[len(s)-tail:]
-}
-
 func (m *Manager) LoadHistory(ctx context.Context, sessionID string, maxMessages int) ([]llm.Message, error) {
 	// Verify ownership
 	_, err := m.db.GetSessionForUser(sessionID, m.userID)
 	if err != nil {
 		return nil, nil // not found or not owned — return empty, not error
-	}
-
-	if maxMessages <= 0 {
-		maxMessages = DefaultMaxHistory
 	}
 
 	// The TAIL, not the head. GetMessages is ORDER BY created_at LIMIT — the
@@ -205,15 +173,10 @@ func (m *Manager) LoadHistory(ctx context.Context, sessionID string, maxMessages
 		default:
 			continue
 		}
-		// Truncate history messages to avoid flooding the executive with
-		// full aggregator outcomes and long user messages from prior turns.
+		// Whole, not cut. A message shortened differently as the conversation
+		// grew would change the start of every later request; compaction, not
+		// a cut, is what keeps a long conversation inside the window.
 		content := dm.Content
-		switch dm.Role {
-		case "assistant":
-			content = headTail(content, historyAssistantChars)
-		case "user":
-			content = headTail(content, historyUserChars)
-		}
 		msgs = append(msgs, llm.Message{
 			Role:    dm.Role,
 			Content: content,
@@ -224,17 +187,12 @@ func (m *Manager) LoadHistory(ctx context.Context, sessionID string, maxMessages
 	return msgs, nil
 }
 
-// LoadChatHistory returns the recent conversation VERBATIM — most-recent
-// maxMessages, chronological, UN-truncated, and with NO cross-session long-term
-// memory. LoadHistory (used by the agent planner) truncates long messages to
-// head+tail and windows to the OLDEST N — both shred a roleplay/chat thread,
-// which needs the exact recent turns for continuity. The chat lane uses this.
+// LoadChatHistory returns the conversation VERBATIM — every live message
+// (maxMessages <= 0) or the most recent maxMessages, chronological, uncut, and
+// with NO cross-session long-term memory. The chat lane uses this.
 func (m *Manager) LoadChatHistory(ctx context.Context, sessionID string, maxMessages int) ([]llm.Message, error) {
 	if _, err := m.db.GetSessionForUser(sessionID, m.userID); err != nil {
 		return nil, nil // not found or not owned
-	}
-	if maxMessages <= 0 {
-		maxMessages = DefaultMaxHistory
 	}
 	dbMsgs, err := m.db.GetRecentMessages(sessionID, maxMessages)
 	if err != nil {
@@ -288,17 +246,39 @@ func (m *Manager) StoreMessage(sessionID, role, content string) (int64, error) {
 }
 
 /*
- * ShouldCompact returns true if the session has more messages than the threshold.
- * desc: Checks the message count against DefaultCompactThreshold to decide if compaction is needed.
+ * ShouldCompact says whether a session's live messages are near the window of
+ * the model that reads them.
+ * desc: True once they pass compactShare of the smaller of two windows: the
+ *       model this turn used, and the client's own model, which writes the
+ *       summary and so has to take in what it summarises.
  * param: sessionID - the session to check
- * return: true if compaction is recommended, and any error from counting
+ * param: model - the model this turn used; empty for the client's own
+ * return: true if compaction is due, and any error from measuring
  */
-func (m *Manager) ShouldCompact(sessionID string) (bool, error) {
-	count, err := m.db.MessageCount(sessionID)
+func (m *Manager) ShouldCompact(sessionID, model string) (bool, error) {
+	_, size, err := m.db.LiveMessageSize(sessionID)
 	if err != nil {
 		return false, err
 	}
-	return count > DefaultCompactThreshold, nil
+	return size/bytesPerToken > int(compactShare*float64(m.compactWindow(model))), nil
+}
+
+// compactWindow is the window ShouldCompact measures against, in tokens.
+func (m *Manager) compactWindow(model string) int {
+	window := defaultContextTok
+	if m.llm == nil {
+		return window
+	}
+	known := 0
+	for _, n := range []int{m.llm.ContextTokens(model), m.llm.ContextTokens("")} {
+		if n > 0 && (known == 0 || n < known) {
+			known = n
+		}
+	}
+	if known > 0 {
+		window = known
+	}
+	return window
 }
 
 /*

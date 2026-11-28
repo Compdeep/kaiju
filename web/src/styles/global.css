@@ -153,6 +153,8 @@ tr:hover td { background: var(--surface-hover); }
 .md code { font-family: var(--mono); font-size: 0.88em; background: var(--surface-hover); padding: 2px 6px; border-radius: 4px; }
 .md pre { background: var(--bg-soft); border: 1px solid var(--border-subtle); border-radius: var(--radius); padding: 14px 16px; margin: 10px 0; overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .md pre code { background: none; padding: 0; font-size: 12px; border-radius: 0; }
+.md .math-display { margin: 10px 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+.md .katex { font-size: 1.1em; }
 .md strong { font-weight: 600; }
 .md em { font-style: italic; color: var(--text-secondary); }
 .md ul, .md ol { padding-left: 24px; margin: 8px 0; }

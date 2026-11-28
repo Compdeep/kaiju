@@ -1,5 +1,6 @@
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import { ref } from 'vue'
 
 /**
  * Turning a model's reply into HTML, safely.
@@ -86,10 +87,111 @@ export function renderMarkdown(text) {
   if (!text) return ''
   const hit = renderCache.get(text)
   if (hit !== undefined) return hit
-  const html = DOMPurify.sanitize(marked.parse(text), CONFIG)
+  const { body, formulas } = takeMath(text)
+  // Reading mathReady here makes a template that called this render again once
+  // KaTeX has arrived. Until then the formulas show as the text they were.
+  if (formulas.length && !mathReady.value) {
+    loadKatex()
+    return DOMPurify.sanitize(marked.parse(text), CONFIG)
+  }
+  let html = DOMPurify.sanitize(marked.parse(body), CONFIG)
+  if (formulas.length) html = putMath(html, formulas)
   if (renderCache.size >= RENDER_CACHE_MAX) {
     renderCache.delete(renderCache.keys().next().value)
   }
   renderCache.set(text, html)
   return html
+}
+
+/**
+ * Formulas.
+ *
+ * A model writes maths as LaTeX between \( \) or $ $ in a line and \[ \] or
+ * $$ $$ on its own. Markdown reads the backslashes as escapes and the
+ * underscores as emphasis, so a formula left to marked comes out mangled. Each
+ * one is taken out before marked runs, a placeholder stands in its place, and
+ * KaTeX draws it into the HTML afterwards. Code is left alone: a $ in a shell
+ * line is not maths.
+ *
+ * KaTeX is loaded only when a reply has a formula, so a chat with none never
+ * downloads it.
+ *
+ * What KaTeX writes is sanitised too, on its own, because it needs what the
+ * reply's HTML must not have: inline style for sizes and positions, and SVG and
+ * MathML elements. DOMPurify's own profiles for those carry no script and no
+ * event handlers. KaTeX runs untrusted: `trust` off, so \href, \url,
+ * \includegraphics and \htmlData are refused; expansion and sizes are bounded,
+ * so a formula written to make the page loop or swell cannot.
+ */
+export const mathReady = ref(false)
+let katex = null
+let loading = null
+
+function loadKatex() {
+  if (loading) return loading
+  loading = Promise.all([import('katex'), import('katex/dist/katex.min.css')])
+    .then(([m]) => { katex = m.default; mathReady.value = true })
+    .catch(() => { loading = null })
+  return loading
+}
+
+const KATEX_OPTIONS = {
+  trust: false,
+  strict: 'ignore',
+  throwOnError: false,
+  maxExpand: 200,
+  maxSize: 20,
+  output: 'htmlAndMathml',
+}
+
+const MATH_HTML = { USE_PROFILES: { html: true, svg: true, mathMl: true } }
+
+// Code first, so its $ and \( are passed over: fenced blocks, then inline code.
+const CODE = /(?:^|\n)(```|~~~)[\s\S]*?(?:\n\1[^\n]*|$)|`[^`\n]*`/g
+// Display first, so $$ is not read as two empty $ formulas. An inline $ opens
+// before a non-space and closes after one, and not before a digit, so "costs
+// $5 and $10" stays money.
+const MATH = /\$\$([\s\S]+?)\$\$|\\\[([\s\S]+?)\\\]|\\\(([\s\S]+?)\\\)|(?<![\\$\w])\$(?![\s$])((?:\\.|[^$\\\n])+?)(?<!\s)\$(?![\d$])/g
+const MARK = 'KJMATHQ'
+
+export function takeMath(text) {
+  const formulas = []
+  const take = s => s.replace(MATH, (m, dd, sq, rd, d) => {
+    const display = dd !== undefined || sq !== undefined
+    const tex = (dd ?? sq ?? rd ?? d).trim()
+    if (!tex) return m
+    formulas.push({ tex, display })
+    return MARK + (formulas.length - 1) + 'Z'
+  })
+  let body = ''
+  let at = 0
+  for (const c of text.matchAll(CODE)) {
+    body += take(text.slice(at, c.index)) + c[0]
+    at = c.index + c[0].length
+  }
+  body += take(text.slice(at))
+  return { body, formulas }
+}
+
+function putMath(html, formulas) {
+  const draw = f => {
+    let out
+    try {
+      out = katex.renderToString(f.tex, { ...KATEX_OPTIONS, displayMode: f.display })
+    } catch {
+      return escapeHtml(f.tex)
+    }
+    out = DOMPurify.sanitize(out, MATH_HTML)
+    return f.display ? '<div class="math-display">' + out + '</div>' : out
+  }
+  // A display formula alone in its paragraph replaces the paragraph, so a
+  // block does not sit inside a <p>.
+  return html
+    .replace(new RegExp('<p>' + MARK + '(\\d+)Z</p>', 'g'), (m, i) =>
+      formulas[i]?.display ? draw(formulas[i]) : m)
+    .replace(new RegExp(MARK + '(\\d+)Z', 'g'), (m, i) => formulas[i] ? draw(formulas[i]) : m)
+}
+
+function escapeHtml(s) {
+  return s.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c])
 }

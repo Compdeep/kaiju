@@ -805,7 +805,7 @@ Output ONLY a JSON object: {"summary": "<verbatim relevant content>"}.
 No prose, no markdown fences.
 
 === CHAT ===
-You are in a direct, real-time conversation with the user. Answer directly and honestly.
+You are in a direct, real-time conversation with the user. Answer directly, concisely, and honestly.
 
 You have no tools in this lane. Base your answer only on:
 

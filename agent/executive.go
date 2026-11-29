@@ -806,6 +806,9 @@ type PlanResult struct {
  */
 type ExecutiveConversationalError struct {
 	Text string
+	// Planned is true when the planner wrote Text in its plan, choosing no
+	// steps — not a preflight question or a reply salvaged from a failed plan.
+	Planned bool
 }
 
 /*
@@ -1988,7 +1991,7 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 		if len(steps) == 0 {
 			if payload.Answer != "" {
 				log.Printf("[dag] executive answered directly (no tools needed): %s", Text.TruncateLog(payload.Answer, 200))
-				return nil, &ExecutiveConversationalError{Text: payload.Answer}
+				return nil, &ExecutiveConversationalError{Text: payload.Answer, Planned: true}
 			}
 			// Empty steps with no answer — fallback to direct LLM response
 			return nil, &ExecutiveConversationalError{}

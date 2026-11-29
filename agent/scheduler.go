@@ -607,7 +607,10 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 		refined, reply := a.refinePreflight(ctx, graph.Preflight, &trigger)
 		if reply != "" {
 			log.Printf("[dag] preflight refinement replied instead of planning: %s", Text.TruncateLog(reply, 200))
-			a.broadcastDAGEvent(graph, DAGEvent{Type: "outcome", Text: reply})
+			// Not streamed: the reply is written again for the person before it
+			// is sent (RunDAGSync), and that text is what streams. Sent here as
+			// well, the two ran together on screen until the run ended and the
+			// first one vanished.
 			return nil, &ExecutiveConversationalError{Text: reply}
 		}
 		if refined != graph.Preflight {
@@ -628,9 +631,12 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 		var convErr *ExecutiveConversationalError
 		if errors.As(err, &convErr) {
 			a.broadcastDAGEvent(graph, DAGEvent{Type: "node", NodeID: "executive", Node: &NodeInfo{ID: "executive", Type: "executive", State: "resolved", Tag: "direct answer"}})
-			if convErr.Text != "" {
-				a.broadcastDAGEvent(graph, DAGEvent{Type: "outcome", Text: convErr.Text})
-			}
+			// The planner's text is not streamed. It is a draft for the stage
+			// that writes the reply (RunDAGSync), and that stage streams its
+			// own. Both were sent, so the screen showed the draft and the reply
+			// run together, then dropped the draft when the run ended. If the
+			// reply cannot be written, the draft is the answer and arrives with
+			// the result.
 			return nil, err
 		}
 		a.broadcastDAGEvent(graph, DAGEvent{Type: "node", NodeID: "executive", Node: &NodeInfo{ID: "executive", Type: "executive", State: "failed", Tag: "plan", Error: err.Error()}})
@@ -2485,6 +2491,12 @@ func (a *Agent) RunDAGSync(ctx context.Context, trigger Trigger) (*SyncResult, e
 				// call on the answer lane, which re-voices what the planner found.
 				// If it fails, the planner's own text is still the answer — a clumsy
 				// reply beats none.
+				if a.cfg.DirectAnswerAsChat && convErr.Planned && len(visionImagesFrom(answerCtx)) == 0 {
+					if written, ok := a.writeDirectAnswerAsChat(answerCtx, trigger, graph); ok {
+						// notrecorded: answered without planning — see TestEveryRunExitRecords
+						return &SyncResult{Outcome: written}, nil
+					}
+				}
 				graph.DirectAnswer = convErr.Text
 				if revoiced, _, aggErr := a.runAggregator(answerCtx, trigger, graph, gates.Intent(0), trigger.History, Answer, nil); aggErr == nil && strings.TrimSpace(revoiced) != "" {
 					// notrecorded: answered without planning — see TestEveryRunExitRecords

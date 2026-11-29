@@ -193,14 +193,21 @@ type AgentConfig struct {
 	// final answer: "on", "off", or empty for the lane's own rule. Read at
 	// start-up; not on the settings page.
 	AggregatorReasoning string `json:"aggregator_reasoning,omitempty"`
-	WallClockSec        int    `json:"wall_clock_sec"`
-	MaxTurns            int    `json:"max_turns"`
-	RateLimit           int    `json:"rate_limit"`
-	SafetyLevel         int    `json:"safety_level"`
-	DataDir             string `json:"data_dir"`
-	Workspace           string `json:"workspace"`
-	MetadataDir         string `json:"-"` // set at runtime — .kaiju/ in CLI, same as workspace in web
-	CLIMode             bool   `json:"-"` // set at runtime, not from config file
+
+	// DirectAnswerAsChat is whether a turn the planner answers without running
+	// anything is written by the chat lane instead of re-voiced by the
+	// aggregator (agent.Config.DirectAnswerAsChat). Unset is on for this
+	// server; false keeps the aggregator.
+	DirectAnswerAsChat *bool `json:"direct_answer_as_chat,omitempty"`
+
+	WallClockSec int    `json:"wall_clock_sec"`
+	MaxTurns     int    `json:"max_turns"`
+	RateLimit    int    `json:"rate_limit"`
+	SafetyLevel  int    `json:"safety_level"`
+	DataDir      string `json:"data_dir"`
+	Workspace    string `json:"workspace"`
+	MetadataDir  string `json:"-"` // set at runtime — .kaiju/ in CLI, same as workspace in web
+	CLIMode      bool   `json:"-"` // set at runtime, not from config file
 	// ClassifierEnabled controls the pre-plan preflight LLM call that selects
 	// skill guidance, infers intent, routes chat/meta queries, and hints
 	// required tool categories. Default true — disabling degrades behavior

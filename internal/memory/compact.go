@@ -77,8 +77,8 @@ func (m *Manager) Compact(ctx context.Context, sessionID string) (string, error)
 		// The summary is what the model keeps of most of a conversation that
 		// filled its window, so it is given room; 1024 was written for a
 		// summary of twenty short messages.
-		MaxTokens:   4096,
-		ToolChoice:  "none", // no tools on this call; see prose.go
+		MaxTokens:  4096,
+		ToolChoice: "none", // no tools on this call; see prose.go
 	})
 	if err != nil {
 		return "", fmt.Errorf("memory: compact LLM call: %w", err)

@@ -78,6 +78,17 @@ type ModelConfig struct {
 	// keep the planner thinking and have the write-up not, or the other way.
 	AggregatorReasoning string
 
+	// DirectAnswerAsChat is whether a turn the planner answers without running
+	// anything is written by the chat lane (Converse) from the request and the
+	// conversation, instead of the aggregator re-voicing the planner's line.
+	//
+	// The planner writes that line while planning, and the aggregator is told
+	// to add nothing to it, so a request for a piece of writing came back as
+	// one sentence reworded. The chat lane writes it as plain chat mode would.
+	// Off by default: an application that relies on the aggregator's rule that
+	// nothing is added to what the planner established keeps it.
+	DirectAnswerAsChat bool
+
 	// LLMReasoningEffort is how hard to think when thinking: minimal, low,
 	// medium, high, xhigh or max, or empty to say nothing. A different question
 	// from LLMReasoning, which is whether to think at all — a model may answer

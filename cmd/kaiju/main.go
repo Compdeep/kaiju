@@ -377,6 +377,7 @@ func createAgent(cfg *config.Config) *agent.Agent {
 			LLMReasoningEffort: cfg.LLM.ReasoningEffort,
 			// Whether the aggregator thinks, apart from the planner.
 			AggregatorReasoning: cfg.Agent.AggregatorReasoning,
+			DirectAnswerAsChat:  cfg.Agent.DirectAnswerAsChat == nil || *cfg.Agent.DirectAnswerAsChat,
 			Providers:           buildProviderCreds(cfg.Providers),
 			Temperature:         cfg.LLM.Temperature,
 			MaxTokens:           cfg.LLM.MaxTokens,

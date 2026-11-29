@@ -41,7 +41,6 @@ func (a *Agent) writeDirectAnswerAsChat(ctx context.Context, trigger Trigger, gr
 		TriggerID: trigger.ID,
 		SessionID: trigger.SessionID,
 		Thinking:  wantOf(a.cfg.AggregatorReasoning),
-		System:    a.directAnswerSystem(ctx, graph),
 	})
 	reply := strings.TrimSpace(res.Content)
 	if err != nil || reply == "" {
@@ -59,38 +58,6 @@ func (a *Agent) writeDirectAnswerAsChat(ctx context.Context, trigger Trigger, gr
 		Summary: "written as chat: the planner ran nothing", Ms: time.Since(started).Milliseconds()}})
 	log.Printf("[dag] direct answer written as chat: %s", Text.TruncateLog(reply, 200))
 	return res.Content, true
-}
-
-/*
- * directAnswerSystem is what the writer of a direct answer is told.
- * desc: The soul, the guidance the preflight chose, and the output format —
- *       not the CHAT section. That section is for a turn with no tools, and
- *       nearly all of it is about holding back: say what you lack, an
- *       incomplete answer is fine. This turn had every tool and the planner
- *       needed none, and a model that follows its prompt closely read those
- *       rules as "write the least" — a request for copy came back as one
- *       line. The soul carries the honesty rule on its own. The guidance is
- *       what says what kind of request this is (general_assistant: drafting,
- *       creative writing); the planner had it and the writer did not. Matches
- *       the direct reply in RunDAGSync's empty-plan path.
- * param: ctx - the answer's context
- * param: graph - the run's graph, whose context gate holds the guidance
- * return: the system prompt
- */
-func (a *Agent) directAnswerSystem(ctx context.Context, graph *Graph) string {
-	system := a.soulPrompt
-	if graph != nil && graph.Context != nil {
-		resp, err := graph.Context.Get(ctx, ContextRequest{
-			ReturnSources: Sources(SkillGuidance(nil)),
-			MaxBudget:     4000,
-		})
-		if err != nil {
-			log.Printf("[dag] direct answer: skill guidance fetch failed: %v", err)
-		} else if sg := resp.Sources[SourceSkillGuidance]; sg != "" {
-			system += "\n\n## Active Skill Guidance\n\n" + sg
-		}
-	}
-	return system + "\n\n## Output format\n" + a.FormatRule()
 }
 
 /*

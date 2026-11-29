@@ -46,11 +46,6 @@ type ChatTurn struct {
 	// A caller that has decided keeps its answer; Chat asks for one when it has
 	// none. See PreflightResult.Thinking.
 	Thinking llm.Want
-
-	// System, when set, is the system prompt in place of the soul and the CHAT
-	// section. The CHAT section is for a turn that has no tools; a caller whose
-	// turn had them and needed none says what the writer is told instead.
-	System string
 }
 
 // ChatResult is the outcome of a chat turn.
@@ -131,9 +126,6 @@ func (a *Agent) Converse(ctx context.Context, t ChatTurn) (ChatResult, error) {
 	ctx = withLaneSelection(ctx, laneSelection{answerProvider: t.Provider, answerModel: t.Model})
 
 	system := ComposeSystemPrompt(a.soulPrompt, prompt.Chat)
-	if t.System != "" {
-		system = t.System
-	}
 	// What the recent turns actually ran, beside the conversation rather than inside
 	// it. This lane has no tools, so a turn in front of it that reports a build or a
 	// file written was either an agent run or an invention, and role and content do

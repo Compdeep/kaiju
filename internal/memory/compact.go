@@ -47,7 +47,11 @@ func (m *Manager) Compact(ctx context.Context, sessionID string) (string, error)
 	}
 
 	// Load all messages
-	allMsgs, err := m.db.GetMessages(sessionID, 0)
+	// Every live message, oldest first. GetMessages stops at 1000, and a chat
+	// of short messages can pass that before it nears the model's window; the
+	// newest past the cut would then be marked compacted without being
+	// summarised.
+	allMsgs, err := m.db.GetRecentMessages(sessionID, 0)
 	if err != nil {
 		return "", fmt.Errorf("memory: load messages: %w", err)
 	}

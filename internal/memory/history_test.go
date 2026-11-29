@@ -90,3 +90,24 @@ func TestShouldCompactMeasuresLiveMessagesAgainstTheWindow(t *testing.T) {
 		t.Error("compacted messages still counted, so it would compact every turn")
 	}
 }
+
+// Compaction must read every live message. GetMessages stops at 1000, and the
+// newest past that cut were marked compacted without being in the summary.
+func TestCompactReadsEveryLiveMessage(t *testing.T) {
+	src := readSourceFile(t, "compact.go")
+	fn := funcBody(t, src, "func (m *Manager) Compact(")
+	if strings.Contains(fn, "m.db.GetMessages(") {
+		t.Error("Compact loads messages through GetMessages, which stops at 1000")
+	}
+	_, d := newTestManager(t)
+	for i := 0; i < 1100; i++ {
+		d.AddMessage("s1", "user", "short")
+	}
+	all, err := d.GetRecentMessages("s1", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(all) != 1100 {
+		t.Errorf("read %d live messages, want all 1100", len(all))
+	}
+}

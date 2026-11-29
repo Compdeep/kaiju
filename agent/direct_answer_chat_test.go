@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Compdeep/kaiju/agent/llm"
+	"github.com/Compdeep/kaiju/agent/prompt"
 )
 
 // A turn the planner answers without running anything. Its line is a draft
@@ -156,5 +157,33 @@ func TestWithCurrentTurn(t *testing.T) {
 	}
 	if len(recalled) != 2 {
 		t.Error("the caller's history was changed")
+	}
+}
+
+// The writer is told the soul, not the CHAT section. That section is for a
+// turn with no tools and is about holding back; a model that follows its
+// prompt closely wrote one line for a request for copy.
+func TestDirectAnswerWriterGetsTheSoulNotTheChatSection(t *testing.T) {
+	model := directAnswerModel(t)
+	a := agentOnStub(t, model)
+	a.cfg.DirectAnswerAsChat = true
+	runCollecting(t, a)
+
+	model.mu.Lock()
+	defer model.mu.Unlock()
+	var writer *stubCall
+	for i := range model.calls {
+		if model.calls[i].Function == "" && strings.Contains(model.calls[i].User, "write me a short problem statement") {
+			writer = &model.calls[i]
+		}
+	}
+	if writer == nil {
+		t.Fatal("the writer was not called")
+	}
+	if chatFirst := strings.SplitN(strings.TrimSpace(prompt.Chat), "\n", 2)[0]; strings.Contains(writer.System, chatFirst) {
+		t.Error("the writer was given the CHAT section")
+	}
+	if soul := strings.TrimSpace(a.soulPrompt); soul == "" || !strings.Contains(writer.System, soul) {
+		t.Error("the writer was not given the soul")
 	}
 }

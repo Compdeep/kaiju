@@ -113,6 +113,25 @@ func (b *Bash) Description() string {
 		"which a bare kill does not."
 }
 
+// ForPlatform is bash as built on platform, for a planner writing a step that
+// runs there: PowerShell on "windows", sh on "linux". A deployment whose shell
+// was chosen by hand (cmd), or an unknown platform, is returned as it is.
+func (b *Bash) ForPlatform(platform string) toolapi.Tool {
+	shell := ""
+	switch platform {
+	case "windows":
+		shell = "powershell"
+	case "linux":
+		shell = "sh"
+	}
+	if shell == "" || shell == b.shell || b.shell == "cmd" {
+		return b
+	}
+	c := *b
+	c.shell = shell
+	return &c
+}
+
 /*
  * shellSentence says which shell runs here and names a few of its verbs.
  * desc: Enough vocabulary to settle the language, not a manual. A planner that

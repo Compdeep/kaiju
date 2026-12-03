@@ -64,6 +64,9 @@ func (a *Agent) applyHandlers(cfg Config) {
 	if cfg.RunTargets != nil {
 		a.targetLister = cfg.RunTargets
 	}
+	if cfg.TargetPlatform != nil {
+		a.platformOf = cfg.TargetPlatform
+	}
 	if cfg.Environment != nil {
 		a.environment = cfg.Environment
 	}

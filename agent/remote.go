@@ -179,3 +179,25 @@ func (a *Agent) remoteExecute(ctx context.Context, req RemoteRequest) (result st
 	}()
 	return a.remoteExec.Execute(ctx, req)
 }
+
+/*
+ * targetPlatform returns the platform a run's steps run on, for describing
+ * tools to the planner.
+ * desc: "" for no target, this node's own target or no TargetPlatform, so the
+ *       tools are described as they are here. A panicking lookup also gives "":
+ *       it changes only a description.
+ * param: target - the run's target.
+ * return: "windows", "linux" or "".
+ */
+func (a *Agent) targetPlatform(target string) (platform string) {
+	if a == nil || a.platformOf == nil || target == "" || target == a.cfg.NodeID {
+		return ""
+	}
+	defer func() {
+		if r := recover(); r != nil {
+			log.Printf("[agent] the target platform lookup panicked, describing tools as on this node: %v", r)
+			platform = ""
+		}
+	}()
+	return a.platformOf(target)
+}

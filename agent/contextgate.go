@@ -1508,7 +1508,11 @@ func (s *toolIndexSource) Load(g *Graph, t *Trigger, a *Agent, params map[string
 	if len(names) == 0 {
 		return "", nil
 	}
-	return compileToolIndex(a.registry, names, pickedGroups(g)), nil
+	platform := ""
+	if t != nil {
+		platform = a.targetPlatform(t.Target)
+	}
+	return compileToolIndexFor(a.registry, names, pickedGroups(g), platform), nil
 }
 
 // compactOutputShape renders a tool's OutputSchema as a concise one-line(ish)

@@ -413,6 +413,13 @@ type Handlers struct {
 	// accepts any non-empty target.
 	ValidateTarget TargetValidator
 
+	// TargetPlatform names the platform a target runs on: "windows", "linux",
+	// or "" when it is not known. A plan is written here and its steps run on
+	// the target, so a tool whose description depends on where it runs (bash's
+	// shell) is shown to the planner as it is there. Nil, or "", shows every
+	// tool as it is on this machine.
+	TargetPlatform func(target string) string
+
 	// RunTargets reports which targets a run concerns, for reporting only —
 	// nothing is dispatched from it. Nil falls back to the run's own Target.
 	RunTargets TargetLister

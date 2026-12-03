@@ -523,13 +523,14 @@ type Agent struct {
 	// with no user is one more thing to keep working. The pipeline had no tests
 	// at all before this existed.
 	classifyStub func(query string, history []llm.Message) *PreflightResult
-	allowToolFn  AllowToolFunc   // nil = every call the gate allowed proceeds
-	auditFn      AuditFunc       // nil = gate decisions go to the file alone
-	remoteExec   RemoteExecutor  // nil = steps naming a target run locally
-	outputCheck  OutputCheckFunc // nil = tool results reach the model unchecked
-	privileged   RemoteExecutor  // nil = root steps on this target run here
-	targetValid  TargetValidator // nil = any non-empty target accepted
-	targetLister TargetLister    // nil = a run concerns only its own Target
+	allowToolFn  AllowToolFunc              // nil = every call the gate allowed proceeds
+	auditFn      AuditFunc                  // nil = gate decisions go to the file alone
+	remoteExec   RemoteExecutor             // nil = steps naming a target run locally
+	outputCheck  OutputCheckFunc            // nil = tool results reach the model unchecked
+	privileged   RemoteExecutor             // nil = root steps on this target run here
+	targetValid  TargetValidator            // nil = any non-empty target accepted
+	targetLister TargetLister               // nil = a run concerns only its own Target
+	platformOf   func(target string) string // nil = every tool described as on this node
 
 	cfg      Config
 	llm      *llm.Client // reasoning model (executive, aggregator, classifier)

@@ -54,6 +54,13 @@ func prefixAssistantHistory(history []llm.Message) []llm.Message {
  * return: compiled tool index string
  */
 func compileToolIndex(registry *toolapi.Registry, names []string, groups []string) string {
+	return compileToolIndexFor(registry, names, groups, "")
+}
+
+// compileToolIndexFor is compileToolIndex for a run whose steps go to a target
+// on platform: a tool that describes itself differently there (bash's shell)
+// is shown as it is on that platform. "" is this machine, as compileToolIndex.
+func compileToolIndexFor(registry *toolapi.Registry, names []string, groups []string, platform string) string {
 	var sb strings.Builder
 	sb.WriteString("## Tools (* = required param, name: a|b|c = the only values that parameter takes)\n")
 	sb.WriteString("The parameters shown for each tool are the only ones available — use only the parameters listed.\n")
@@ -72,7 +79,7 @@ func compileToolIndex(registry *toolapi.Registry, names []string, groups []strin
 	ordered := append([]string(nil), names...)
 	sort.Strings(ordered)
 	for _, name := range ordered {
-		sb.WriteString(toolIndexEntry(registry, name, groups))
+		sb.WriteString(toolIndexEntryFor(registry, name, groups, platform))
 	}
 	return sb.String()
 }
@@ -91,10 +98,17 @@ func compileToolIndex(registry *toolapi.Registry, names []string, groups []strin
 // work needs; a planner shown the tool can still use it, with its real
 // parameters, and one never shown it cannot.
 func toolIndexEntry(registry *toolapi.Registry, name string, groups []string) string {
+	return toolIndexEntryFor(registry, name, groups, "")
+}
+
+// toolIndexEntryFor is toolIndexEntry with the tool as it describes itself on
+// platform (toolapi.ForPlatform).
+func toolIndexEntryFor(registry *toolapi.Registry, name string, groups []string, platform string) string {
 	tool, ok := registry.Get(name)
 	if !ok {
 		return ""
 	}
+	tool = toolapi.ForPlatform(tool, platform)
 	var sb strings.Builder
 	sig := compactParamSignature(tool.Parameters())
 	if !inGroups(toolapi.ToolGroups(tool), groups) {
@@ -1718,7 +1732,7 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 	if toolIndex == "" {
 		// Fallback if the gate is unavailable (defensive; shouldn't happen
 		// in a normal investigation).
-		toolIndex = compileToolIndex(a.registry, relevant, pickedGroups(graph))
+		toolIndex = compileToolIndexFor(a.registry, relevant, pickedGroups(graph), a.targetPlatform(trigger.Target))
 	}
 
 	sysPromptN := a.executiveSystemPrompt(ctx, graph, relevant, dagMode, intent, toolIndex)

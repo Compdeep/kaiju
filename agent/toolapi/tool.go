@@ -494,6 +494,35 @@ func RequiresHuman(t Tool) bool {
 	return false
 }
 
+// PlatformDescribed is an optional interface a tool implements when what it
+// tells a planner depends on the platform it runs on.
+//
+// A plan is written on one machine and a step may run on another. A tool
+// built here describes this machine: bash says "POSIX shell" on Linux, while
+// the same step sent to a Windows target runs through PowerShell there. Given
+// the target's platform, the tool returns a copy of itself as it is built on
+// that platform, and the planner is shown that copy's description and
+// parameters. The copy is for describing only; nothing runs it.
+type PlatformDescribed interface {
+	// ForPlatform returns the tool as built on platform ("windows", "linux"),
+	// or the tool itself when it has nothing different to say there.
+	ForPlatform(platform string) Tool
+}
+
+// ForPlatform returns t as it describes itself on platform: the tool's own
+// copy when it implements PlatformDescribed and platform is set, t otherwise.
+func ForPlatform(t Tool, platform string) Tool {
+	if platform == "" {
+		return t
+	}
+	if v, ok := t.(PlatformDescribed); ok {
+		if c := v.ForPlatform(platform); c != nil {
+			return c
+		}
+	}
+	return t
+}
+
 // RequiresTarget reports whether a tool must be given a target.
 //
 // Tools that do not implement Targeted default to true: most tools act on a

@@ -252,13 +252,14 @@ func TestFrozen_ContextSources(t *testing.T) {
 
 // ── What an application supplies ────────────────────────────────────────────
 
-// The eighteen handlers, by name. This is the surface an embedding application
+// The nineteen handlers, by name. This is the surface an embedding application
 // writes against: one added, removed or renamed is a change to what every
 // application must know.
 var frozenHandlerFields = []string{
 	"Environment", "DescribeTrigger", "DescribeBackground", "Unattended", "TokenCategory", "Admit",
 	"Refine", "Answer", "AllowTool", "Clearance", "Store", "Audit", "Remote",
 	"ValidateTarget", "RunTargets", "QueueRank", "Privileged", "OutputCheck",
+	"TargetPlatform",
 }
 
 func TestFrozen_TheHandlersAnApplicationSupplies(t *testing.T) {

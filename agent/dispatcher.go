@@ -621,7 +621,7 @@ func templateLeaf(n *Node, graph *Graph, reg *toolapi.Registry, resolved map[str
 				return widened, true
 			}
 			log.Printf("[dag] inject %s ← node %s%s (%d bytes)", n.ID, depID, dotPrefix(field), len(fmt.Sprint(val)))
-			return val, true
+			return oneLineValue(val), true
 		}
 		// Embedded placeholders inside a larger string: replace each
 		// match with its string form.
@@ -827,6 +827,27 @@ func resolveTemplateField(graph *Graph, depID, field, owner string) (any, error)
 	return nil, fmt.Errorf("template on %s: field %q absent in dep %s", owner, field, depID)
 }
 
+// oneLineValue is a string that is one line and the line end a command printed
+// after it, without that line end; any other value is returned as it is.
+//
+// A step that prints one value (date -u ..., Get-FileHash ...) ends it with
+// "\n", or "\r\n" from PowerShell, and the next step was handed the time or
+// hash with the line end still on it: get_system_logs refused
+// "2026-11-26T02:48:59Z\r\n" as not a time, and a reputation service answered
+// "illegal_hash". Text of more than one line is kept whole, so a file's
+// contents passed on keep their last line end.
+func oneLineValue(v any) any {
+	s, ok := v.(string)
+	if !ok {
+		return v
+	}
+	t := strings.TrimRight(s, "\r\n")
+	if t == s || strings.ContainsAny(t, "\r\n") {
+		return v
+	}
+	return t
+}
+
 // injectedString renders a resolved value for a placeholder sitting inside a
 // larger string.
 //
@@ -845,7 +866,7 @@ func resolveTemplateField(graph *Graph, depID, field, owner string) (any, error)
 // A string is passed through as it is: it is already text, and a path is /tmp/x
 // rather than "/tmp/x" with the quotes JSON would add.
 func injectedString(v any) string {
-	if s, ok := v.(string); ok {
+	if s, ok := oneLineValue(v).(string); ok {
 		return s
 	}
 	if b, err := json.Marshal(v); err == nil {

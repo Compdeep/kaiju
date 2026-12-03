@@ -100,6 +100,10 @@ var wiredTo = map[string]struct {
 		func(c *Handlers) { c.RunTargets = func(Trigger) []string { return nil } },
 		func(a *Agent) bool { return a.targetLister != nil },
 	},
+	"TargetPlatform": {
+		func(c *Handlers) { c.TargetPlatform = func(string) string { return "" } },
+		func(a *Agent) bool { return a.platformOf != nil },
+	},
 	"Environment": {
 		func(c *Handlers) { c.Environment = func() string { return "here" } },
 		func(a *Agent) bool { return a.environment != nil },

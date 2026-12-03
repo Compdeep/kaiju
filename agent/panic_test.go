@@ -161,6 +161,7 @@ func TestEveryCallIntoApplicationCodeIsGuarded(t *testing.T) {
 		{"TokenCategory", "token_category.go", "tokenCategory"},
 		{"ValidateTarget", "remote.go", "validateTarget"},
 		{"RunTargets", "remote.go", "runTargets"},
+		{"TargetPlatform", "remote.go", "targetPlatform"},
 		{"Remote", "remote.go", "remoteExecute"},
 		{"OutputCheck", "output_check.go", "checkOutput"},
 		{"Privileged", "remote.go", "privilegedExecute"},

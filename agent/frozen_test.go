@@ -68,7 +68,7 @@ var frozenPrompts = map[string]frozenPrompt{
 	"RECALL":          {"867c79be8a26ea3e", 1196},
 	"PREFLIGHT":       {"824e7703bdb0141a", 5832},
 	"EXECUTIVE":       {"37ca6e5a0f0d0e0a", 4599},
-	"AGGREGATOR":      {"a782c5558ef001d0", 3631},
+	"AGGREGATOR":      {"16c7ab6045ce7616", 3782},
 	"REFRAME_PLAN":    {"38e0608552a210d1", 3921},
 	"REFRAME_REFLECT": {"b482ecd719874d89", 3649},
 	"REFRAME_ANSWER":  {"6fa65607e7574724", 2074},

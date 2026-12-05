@@ -56,13 +56,14 @@ func (m *Model) Cutoffs(k Kind) Cutoffs {
 // Score scores one text against the single-line cut-offs.
 func (m *Model) Score(text string, k Kind) Result {
 	c := m.Cutoffs(k)
-	return m.score(text, c.Loose, c.Strict)
+	return m.score(newParts(), text, c.Loose, c.Strict)
 }
 
-func (m *Model) score(text string, loose, strict float64) Result {
+// score scores one text; pc holds the word parts worked out so far in this call.
+func (m *Model) score(pc *parts, text string, loose, strict float64) Result {
 	d := decode(text)
 	ws := m.words.score(d)
-	toks, wsc := m.tagger.wordScores(d)
+	toks, wsc := m.tagger.wordScores(pc, d)
 	ts := best(wsc)
 	r := Result{
 		Score:       ts/m.meta.Combine.TaggerSpread + ws/m.meta.Combine.FTSpread,
@@ -110,13 +111,14 @@ func (m *Model) ScoreLines(lines []string, k Kind) []Result {
 	c := m.Cutoffs(k)
 	out := make([]Result, len(lines))
 	single := make([]float64, len(lines))
+	pc := newParts() // every line and run in this call shares one set of word parts
 	for i, l := range lines {
-		out[i] = m.score(l, c.Loose, c.Strict)
+		out[i] = m.score(pc, l, c.Loose, c.Strict)
 		single[i] = out[i].Score
 	}
 	for size := 2; size <= m.meta.Block; size++ {
 		for i := 0; i+size <= len(lines); i++ {
-			r := m.score(strings.Join(lines[i:i+size], " "), c.RunLoose, c.RunStrict)
+			r := m.score(pc, strings.Join(lines[i:i+size], " "), c.RunLoose, c.RunStrict)
 			r.Block = size
 			if r.Score <= maxOf(single[i:i+size]) || r.Level == None {
 				continue

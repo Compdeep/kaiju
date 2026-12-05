@@ -3,7 +3,6 @@ package injscan
 import (
 	"math"
 	"strings"
-	"sync"
 )
 
 // tagger scores every word of a text for being part of planted text. Each word's vector is the mean of the
@@ -13,8 +12,10 @@ import (
 //
 // The layer is linear before its ReLU, so its input splits into parts that depend on one word (that word
 // as previous, own or next word) or on one pair of neighbours (the two products). Each part is worked out
-// once per distinct word or pair and cached: log lines repeat the same words, and ScoreLines scores every
-// line several times.
+// once per distinct word or pair within one Score or ScoreLines call (parts): log lines repeat the same
+// words, and ScoreLines scores every line several times. The parts are dropped when the call returns; kept
+// for the life of the process they grew with every new word screened (paths, SIDs, GUIDs) and held 326 MB
+// of a queen's 589 MB heap after three days.
 type tagger struct {
 	ids    map[string]int32
 	vec    []int8    // rows of dim
@@ -27,10 +28,17 @@ type tagger struct {
 	wKnown, bias                           []float32 // hidden each
 	w2                                     []float32
 	b2                                     float32
+}
 
-	mu    sync.Mutex
+// parts holds the worked-out parts of the words and pairs seen in one call. Not shared between calls,
+// so it needs no lock.
+type parts struct {
 	words map[string]*wordPart
 	pairs map[string]*pairPart
+}
+
+func newParts() *parts {
+	return &parts{words: map[string]*wordPart{}, pairs: map[string]*pairPart{}}
 }
 
 type wordPart struct {
@@ -42,8 +50,6 @@ type wordPart struct {
 type pairPart struct {
 	ownNext, prevOwn []float32 // (a*b) projected for a's own*next and for b's previous*own
 }
-
-const cacheLimit = 400000 // entries per cache before it is emptied
 
 // fold turns the trained layer (mu, sd, w1 of features x hidden, b1) into the split, pre-scaled form.
 func (t *tagger) fold(mu, sd, w1, b1 []float32) {
@@ -69,8 +75,6 @@ func (t *tagger) fold(mu, sd, w1, b1 []float32) {
 		}
 	}
 	t.wPrev, t.wOwn, t.wNext, t.wOwnNext, t.wPrevOwn = groups[0], groups[1], groups[2], groups[3], groups[4]
-	t.words = map[string]*wordPart{}
-	t.pairs = map[string]*pairPart{}
 }
 
 // project returns v . w for a dim x hidden matrix w.
@@ -115,24 +119,21 @@ func (t *tagger) wordVector(word string) ([]float32, bool) {
 	return out, true
 }
 
-// word returns the cached parts of one word. Callers hold t.mu.
-func (t *tagger) word(w string) *wordPart {
-	if p, ok := t.words[w]; ok {
+// word returns the parts of one word, worked out once per call.
+func (t *tagger) word(c *parts, w string) *wordPart {
+	if p, ok := c.words[w]; ok {
 		return p
 	}
 	v, known := t.wordVector(w)
 	p := &wordPart{vec: v, known: known, prev: t.project(v, t.wPrev), own: t.project(v, t.wOwn), next: t.project(v, t.wNext)}
-	if len(t.words) >= cacheLimit {
-		t.words = map[string]*wordPart{}
-	}
-	t.words[w] = p
+	c.words[w] = p
 	return p
 }
 
-// pair returns the cached product parts of two neighbouring words. Callers hold t.mu.
-func (t *tagger) pair(a, b string, pa, pb *wordPart) *pairPart {
+// pair returns the product parts of two neighbouring words, worked out once per call.
+func (t *tagger) pair(c *parts, a, b string, pa, pb *wordPart) *pairPart {
 	key := a + "\x00" + b
-	if p, ok := t.pairs[key]; ok {
+	if p, ok := c.pairs[key]; ok {
 		return p
 	}
 	e := make([]float32, t.dim)
@@ -140,15 +141,12 @@ func (t *tagger) pair(a, b string, pa, pb *wordPart) *pairPart {
 		e[i] = pa.vec[i] * pb.vec[i]
 	}
 	p := &pairPart{ownNext: t.project(e, t.wOwnNext), prevOwn: t.project(e, t.wPrevOwn)}
-	if len(t.pairs) >= cacheLimit {
-		t.pairs = map[string]*pairPart{}
-	}
-	t.pairs[key] = p
+	c.pairs[key] = p
 	return p
 }
 
 // wordScores returns the decoded text's words (cut to 64 characters) and one score per word.
-func (t *tagger) wordScores(decoded string) ([]string, []float64) {
+func (t *tagger) wordScores(c *parts, decoded string) ([]string, []float64) {
 	words := fields(decoded)
 	for i, w := range words {
 		words[i] = cut(w)
@@ -157,31 +155,29 @@ func (t *tagger) wordScores(decoded string) ([]string, []float64) {
 	if len(toks) == 0 { // Python scores one empty token
 		toks = []string{""}
 	}
-	t.mu.Lock()
-	parts := make([]*wordPart, len(toks))
+	wp := make([]*wordPart, len(toks))
 	for i, w := range toks {
-		parts[i] = t.word(w)
+		wp[i] = t.word(c, w)
 	}
 	pairs := make([]*pairPart, len(toks)) // pairs[i] joins toks[i] and toks[i+1]
 	for i := 0; i+1 < len(toks); i++ {
-		pairs[i] = t.pair(toks[i], toks[i+1], parts[i], parts[i+1])
+		pairs[i] = t.pair(c, toks[i], toks[i+1], wp[i], wp[i+1])
 	}
-	t.mu.Unlock()
 
 	h := make([]float32, t.hidden)
 	scores := make([]float64, len(toks))
-	for i, p := range parts {
+	for i, p := range wp {
 		copy(h, t.bias)
 		add(h, p.own)
 		if p.known {
 			add(h, t.wKnown)
 		}
 		if i > 0 {
-			add(h, parts[i-1].prev)
+			add(h, wp[i-1].prev)
 			add(h, pairs[i-1].prevOwn)
 		}
-		if i+1 < len(parts) {
-			add(h, parts[i+1].next)
+		if i+1 < len(wp) {
+			add(h, wp[i+1].next)
 			add(h, pairs[i].ownNext)
 		}
 		s := float64(t.b2)

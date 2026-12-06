@@ -107,7 +107,7 @@ func (p *ProcessList) ExecuteTyped(ctx context.Context, params map[string]any) (
 		if match == "" {
 			first = " | Select-Object -First " + strconv.Itoa(limit*2)
 		}
-		cmd = toolapi.Command(toolapi.ForFixedRead(ctx), "powershell", "-NoProfile", "-Command",
+		cmd = toolapi.FixedPowerShell(toolapi.ForFixedRead(ctx),
 			"Get-Process | Sort-Object CPU -Descending"+first+
 				" | Select-Object Id, ProcessName, CPU, @{N='MemMB';E={[math]::Round($_.WorkingSet64/1MB,1)}} | Format-Table -AutoSize")
 	default:

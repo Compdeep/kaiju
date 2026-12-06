@@ -8,7 +8,7 @@ import (
 )
 
 /*
- * FixedPowerShell is Command for Windows PowerShell running a fixed script:
+ * SafePowerShell is Command for Windows PowerShell running a fixed script:
  * one the tool wrote, with nothing of the model's in its text (a value from
  * the model goes in as an environment variable or a checked number). It is
  * started by its full path in System32, so a powershell.exe earlier in PATH
@@ -19,7 +19,7 @@ import (
  * desc: Rights as Command: ctx's level, or ForFixedRead(ctx) for a read made
  *       as the program itself. The script goes after -Command.
  */
-func FixedPowerShell(ctx context.Context, script string) *exec.Cmd {
+func SafePowerShell(ctx context.Context, script string) *exec.Cmd {
 	return Command(ctx, powerShellPath(), "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
 		"-Command", script)
 }

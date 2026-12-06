@@ -271,7 +271,7 @@ func diskUsageAll(ctx context.Context) (toolapi.ToolMessage, error) {
 	var dfCmd *exec.Cmd
 	switch runtime.GOOS {
 	case "windows":
-		dfCmd = toolapi.FixedPowerShell(toolapi.ForFixedRead(ctx),
+		dfCmd = toolapi.SafePowerShell(toolapi.ForFixedRead(ctx),
 			"Get-PSDrive -PSProvider FileSystem | Select-Object Name, @{N='UsedGB';E={[math]::Round($_.Used/1GB,2)}}, @{N='FreeGB';E={[math]::Round($_.Free/1GB,2)}} | Format-Table -AutoSize")
 	default:
 		dfCmd = toolapi.Command(ctx, "df", "-h")
@@ -328,7 +328,7 @@ func diskUsagePath(ctx context.Context, path string) (toolapi.ToolMessage, error
 	case "windows":
 		// The path goes in as an environment variable, not as script text: a
 		// quote in it closed the string and ran the rest as PowerShell.
-		cmd = toolapi.FixedPowerShell(toolapi.ForFixedRead(timeoutCtx),
+		cmd = toolapi.SafePowerShell(toolapi.ForFixedRead(timeoutCtx),
 			"Get-ChildItem -Force -LiteralPath $env:KAIJU_DU_PATH | ForEach-Object { $size = 0; if(!$_.PSIsContainer){ $size = $_.Length } else { $size = (Get-ChildItem -Recurse -Force $_.FullName -ErrorAction SilentlyContinue | Measure-Object -Property Length -Sum).Sum }; [PSCustomObject]@{Name=$_.Name; SizeMB=[math]::Round($size/1MB,1)} } | Sort-Object SizeMB -Descending | Format-Table -AutoSize")
 		cmd.Env = append(os.Environ(), "KAIJU_DU_PATH="+path)
 	default:

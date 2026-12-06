@@ -182,7 +182,7 @@ func platformSnapshot(ctx context.Context) (string, error) {
 	}
 	switch runtime.GOOS {
 	case "windows":
-		cmd := toolapi.FixedPowerShell(toolapi.ForFixedRead(ctx),
+		cmd := toolapi.SafePowerShell(toolapi.ForFixedRead(ctx),
 			"$os = Get-CimInstance Win32_OperatingSystem; "+
 				"'Uptime: ' + (((Get-Date) - $os.LastBootUpTime).ToString('d\\.hh\\:mm\\:ss')) + "+
 				"\"`nTotalMemMB: \" + [math]::Round($os.TotalVisibleMemorySize/1024,0) + "+

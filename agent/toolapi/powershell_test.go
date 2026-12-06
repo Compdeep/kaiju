@@ -13,8 +13,8 @@ import (
 // Windows a fixed read runs as the program itself (ForFixedRead is ForEngine
 // there), so these are the arguments Windows sees; ForEngine here keeps
 // Linux's sandbox wrapper out of the way.
-func TestFixedPowerShellForm(t *testing.T) {
-	cmd := FixedPowerShell(ForEngine(context.Background()), "Get-Date")
+func TestSafePowerShellForm(t *testing.T) {
+	cmd := SafePowerShell(ForEngine(context.Background()), "Get-Date")
 	if !strings.HasSuffix(strings.ReplaceAll(cmd.Args[0], "/", `\`), `\System32\WindowsPowerShell\v1.0\powershell.exe`) {
 		t.Fatalf("program = %q, want System32's powershell.exe by its full path", cmd.Args[0])
 	}
@@ -24,10 +24,10 @@ func TestFixedPowerShellForm(t *testing.T) {
 	}
 }
 
-// Every tool's fixed PowerShell script goes through FixedPowerShell. Only the
+// Every tool's fixed PowerShell script goes through SafePowerShell. Only the
 // bash tool (the model's command) and the clipboard (its text on standard
 // input, run at the step's level) start "powershell" by name.
-func TestOnlyFixedPowerShellStartsAScript(t *testing.T) {
+func TestOnlySafePowerShellStartsAScript(t *testing.T) {
 	files, err := filepath.Glob(filepath.Join("..", "..", "tools", "*.go"))
 	if err != nil || len(files) == 0 {
 		t.Fatalf("tools not found: %v", err)
@@ -48,7 +48,7 @@ func TestOnlyFixedPowerShellStartsAScript(t *testing.T) {
 		for i, line := range strings.Split(string(src), "\n") {
 			l := strings.TrimSpace(line)
 			if strings.Contains(l, `"powershell"`) && strings.Contains(l, "Command(") && !allowed[l] {
-				t.Errorf("%s:%d starts PowerShell by name: use FixedPowerShell for a fixed script\n\t%s", f, i+1, l)
+				t.Errorf("%s:%d starts PowerShell by name: use SafePowerShell for a fixed script\n\t%s", f, i+1, l)
 			}
 		}
 	}

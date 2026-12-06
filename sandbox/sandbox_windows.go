@@ -145,7 +145,7 @@ func makeToken(k tokenKind) (windows.Token, error) {
 		return 0, fmt.Errorf("remove privileges: %w", e)
 	}
 	if k.ordinary {
-		if err := ordinaryDefaultDACL(self, restricted, sids); err != nil {
+		if err := ordinaryDefaultDACL(self, restricted); err != nil {
 			restricted.Close()
 			return 0, err
 		}
@@ -207,19 +207,27 @@ func ordinarySIDs(self windows.Token) ([]windows.SIDAndAttributes, error) {
 
 /*
  * ordinaryDefaultDACL gives the level-0 token a default DACL that grants this
- * program's user and the restricting SIDs: what a process makes without an
- * inherited DACL (its own process and threads) takes it, and without the
- * restricting SIDs in it the program cannot open itself and fails with
- * 0xc0000142 before it runs.
+ * program's user and RESTRICTED only: what a process makes without an
+ * inherited DACL (its own process and threads) takes it. A restricted token
+ * is let in only when both its user and its restricting SIDs are, so the
+ * program opens itself through RESTRICTED (without a restricting SID here it
+ * fails with 0xc0000142 before it runs), and nothing else can open it: the
+ * restricting SIDs Everyone, Users and Authenticated Users were granted here
+ * too, which let any program the signed-in person runs open the process, write
+ * into it and act as this program's own.
  */
-func ordinaryDefaultDACL(self, t windows.Token, sids []windows.SIDAndAttributes) error {
+func ordinaryDefaultDACL(self, t windows.Token) error {
 	user, err := self.GetTokenUser()
 	if err != nil {
 		return fmt.Errorf("this program's user: %w", err)
 	}
-	entries := []windows.EXPLICIT_ACCESS{grantAll(user.User.Sid, windows.NO_INHERITANCE)}
-	for _, s := range sids {
-		entries = append(entries, grantAll(s.Sid, windows.NO_INHERITANCE))
+	restricted, err := windows.CreateWellKnownSid(windows.WinRestrictedCodeSid)
+	if err != nil {
+		return fmt.Errorf("restricting identifier: %w", err)
+	}
+	entries := []windows.EXPLICIT_ACCESS{
+		grantAll(user.User.Sid, windows.NO_INHERITANCE),
+		grantAll(restricted, windows.NO_INHERITANCE),
 	}
 	acl, err := windows.ACLFromEntries(entries, nil)
 	if err != nil {

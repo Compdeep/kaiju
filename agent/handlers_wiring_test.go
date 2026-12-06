@@ -92,9 +92,9 @@ var wiredTo = map[string]struct {
 		func(c *Handlers) { c.Privileged = wiringRemote{} },
 		func(a *Agent) bool { return a.privileged != nil },
 	},
-	"ValidateTarget": {
-		func(c *Handlers) { c.ValidateTarget = func(string) error { return nil } },
-		func(a *Agent) bool { return a.targetValid != nil },
+	"ResolveTarget": {
+		func(c *Handlers) { c.ResolveTarget = func(t string) (string, error) { return t, nil } },
+		func(a *Agent) bool { return a.targetResolve != nil },
 	},
 	"RunTargets": {
 		func(c *Handlers) { c.RunTargets = func(Trigger) []string { return nil } },

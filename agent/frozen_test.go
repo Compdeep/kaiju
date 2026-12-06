@@ -258,7 +258,7 @@ func TestFrozen_ContextSources(t *testing.T) {
 var frozenHandlerFields = []string{
 	"Environment", "DescribeTrigger", "DescribeBackground", "Unattended", "TokenCategory", "Admit",
 	"Refine", "Answer", "AllowTool", "Clearance", "Store", "Audit", "Remote",
-	"ValidateTarget", "RunTargets", "QueueRank", "Privileged", "OutputCheck",
+	"ResolveTarget", "RunTargets", "QueueRank", "Privileged", "OutputCheck",
 	"TargetPlatform",
 }
 

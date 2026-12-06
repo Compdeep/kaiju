@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Compdeep/kaiju/agent/toolapi"
 )
 
 type stubExec struct {
@@ -55,36 +57,65 @@ func TestNoExecutorMeansNothingToDispatchTo(t *testing.T) {
 	}
 }
 
-func TestTargetValidatorRejectsBeforeDialling(t *testing.T) {
+func TestTargetResolverRejectsBeforeDialling(t *testing.T) {
 	ex := &stubExec{resp: "ok"}
 	a := &Agent{}
 	a.cfg.NodeID = "self"
 	a.remoteExec = ex
-	a.targetValid = func(target string) error {
+	a.targetResolve = func(target string) (string, error) {
 		if len(target) < 10 {
-			return errors.New("too short; copy one from the machine list")
+			return "", errors.New("too short; copy one from the machine list")
 		}
-		return nil
+		return target, nil
 	}
 
-	if err := a.validateTarget("abc"); err == nil {
+	if _, err := a.resolveTarget("abc"); err == nil {
 		t.Fatal("short target should have been rejected")
 	} else if !strings.Contains(err.Error(), "copy one from") {
 		// The message reaches the planner, so it must carry the host's guidance.
-		t.Errorf("validator guidance lost: %v", err)
+		t.Errorf("resolver guidance lost: %v", err)
 	}
 	if ex.n != 0 {
-		t.Error("executor was called despite a failed validation")
+		t.Error("executor was called despite a refused target")
 	}
-	if err := a.validateTarget("a-long-enough-target"); err != nil {
-		t.Errorf("valid target rejected: %v", err)
+	if got, err := a.resolveTarget("a-long-enough-target"); err != nil || got != "a-long-enough-target" {
+		t.Errorf("valid target: %q, %v", got, err)
 	}
 }
 
-func TestNilValidatorAcceptsAnything(t *testing.T) {
+func TestNilResolverKeepsTheTarget(t *testing.T) {
 	a := &Agent{}
-	if err := a.validateTarget("anything at all"); err != nil {
-		t.Errorf("nil validator must accept: %v", err)
+	if got, err := a.resolveTarget("anything at all"); err != nil || got != "anything at all" {
+		t.Errorf("nil resolver must keep the target: %q, %v", got, err)
+	}
+}
+
+// The step runs on the target the application names, and the run's scope is
+// asked about that one, not the one the model wrote: a mistyped id is checked
+// as the machine it was meant to be.
+func TestAResolvedTargetIsTheOneCheckedAndRun(t *testing.T) {
+	ex := &stubExec{resp: "ok"}
+	a := &Agent{registry: toolapi.NewRegistry()}
+	a.cfg.NodeID = "self"
+	a.remoteExec = ex
+	a.targetResolve = func(target string) (string, error) {
+		if target == "machine-bb" {
+			return "machine-b", nil
+		}
+		return target, nil
+	}
+	n := &Node{ID: "n1", Type: NodeTool, ToolName: "counter", Target: "machine-bb"}
+	graph := NewGraph()
+	graph.AddNode(n)
+	scope := &ResolvedScope{Targets: map[string]int{"machine-b": toolapi.ImpactControl}}
+	ch := make(chan nodeCompletion, 1)
+	a.fireNode(context.Background(), n, graph, nil, ch, "", newToolThrottle(), 0, scope)
+	c := <-ch
+	if n.Target != "machine-b" {
+		t.Errorf("the step's target is %q, want the resolved machine-b", n.Target)
+	}
+	if c.Err != nil && strings.Contains(c.Err.Error(), "machine-bb") {
+		t.Errorf("the scope judged the target the model wrote: %v", c.Err)
 	}
 }
 

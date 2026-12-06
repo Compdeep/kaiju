@@ -151,7 +151,7 @@ func TestARemoteRefusalIsAudited(t *testing.T) {
 			name: "a target the application rejects",
 			setup: func(a *Agent) {
 				a.remoteExec = okExec{}
-				a.targetValid = func(string) error { return errors.New("no such machine") }
+				a.targetResolve = func(string) (string, error) { return "", errors.New("no such machine") }
 			},
 		},
 		{

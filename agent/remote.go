@@ -58,32 +58,36 @@ type RemoteExecutor interface {
 	Execute(ctx context.Context, req RemoteRequest) (string, error)
 }
 
-// TargetValidator rejects a malformed target before a connection is attempted.
+// TargetResolver turns the target a step names into the target it runs on, or
+// refuses it.
 //
-// This package has no opinion on target syntax, so the check is host-supplied.
-// Nil accepts any non-empty target. The returned error is shown to the planner,
-// so it should say how to obtain a valid one — a model that invented a target
-// needs to be told where real ones come from.
-type TargetValidator func(target string) error
+// A step's target is what a model wrote, and a model retyping a long
+// identifier gets it wrong now and then; only the application knows its
+// targets, so only it can say which one was meant, or that none was. This
+// package has no opinion on target syntax. Nil runs every step on the target
+// it names. The returned error is shown to the planner, so it should say how
+// to obtain a valid one — a model that invented a target needs to be told
+// where real ones come from.
+type TargetResolver func(target string) (string, error)
 
 /*
- * validateTarget applies the host-supplied validator, if any.
- * param: target - the target to check.
- * return: nil when acceptable.
+ * resolveTarget applies the host-supplied resolver, if any.
+ * param: target - the target a step names.
+ * return: the target the step runs on, or an error when it is refused.
  */
-func (a *Agent) validateTarget(target string) (err error) {
-	if a.targetValid == nil {
-		return nil
+func (a *Agent) resolveTarget(target string) (resolved string, err error) {
+	if a.targetResolve == nil {
+		return target, nil
 	}
 	// A check that crashed has not approved the target. Reject it: the next step
 	// is a connection to a target named by a model.
 	defer func() {
 		if r := recover(); r != nil {
 			log.Printf("[agent] the target check panicked, rejecting the target: %v", r)
-			err = fmt.Errorf("target %q could not be checked", target)
+			resolved, err = "", fmt.Errorf("target %q could not be checked", target)
 		}
 	}()
-	return a.targetValid(target)
+	return a.targetResolve(target)
 }
 
 /*

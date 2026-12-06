@@ -18,7 +18,7 @@ import (
  * checkClearance asks the application's authorisation check, if any.
  * desc: Nil approves, as an unconfigured check does. A panic REFUSES: a check
  *       that crashed has not approved anything, and the call it was asked about
- *       is the next thing to run. That is the same direction validateTarget and
+ *       is the next thing to run. That is the same direction resolveTarget and
  *       allowTool go, and the opposite of admit — the difference is whether the
  *       thing being decided is about to change something.
  * param: ctx - cancelled with the run.

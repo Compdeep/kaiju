@@ -325,7 +325,7 @@ type ComputeConfig struct {
 //
 // Each is optional, and nil means the question is never asked rather than that
 // something is broken. An application that never sends work to another target
-// leaves Remote and ValidateTarget unset, and targets are then inert.
+// leaves Remote and ResolveTarget unset, and targets are then inert.
 //
 // They were called Capabilities, which described the first few — Remote lets
 // the agent reach another target, Store lets it record — and stopped fitting
@@ -409,9 +409,10 @@ type Handlers struct {
 	// node's own id. Nil runs such a step here, as before.
 	Privileged RemoteExecutor
 
-	// ValidateTarget rejects a malformed target before Remote is called. Nil
-	// accepts any non-empty target.
-	ValidateTarget TargetValidator
+	// ResolveTarget turns the target a step names into the one it runs on, or
+	// refuses it, before the run's scope or Remote sees it. Nil runs every step
+	// on the target it names.
+	ResolveTarget TargetResolver
 
 	// TargetPlatform names the platform a target runs on: "windows", "linux",
 	// or "" when it is not known. A plan is written here and its steps run on

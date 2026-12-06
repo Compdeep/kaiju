@@ -289,6 +289,27 @@ func (a *Agent) fireNode(ctx context.Context, n *Node, graph *Graph,
 		}
 	}
 
+	// The target as the application knows it. A step's target is what the
+	// model wrote; asked first, so the scope and the dispatch below both see
+	// the target the step will run on. A refusal is recorded, as every other
+	// refusal of a step for a target is.
+	if n.Type == NodeTool && n.Target != "" {
+		resolved, err := a.resolveTarget(n.Target)
+		if err != nil {
+			log.Printf("[dag] node %s: invalid target %q: %v", n.ID, n.Target, err)
+			err = fmt.Errorf("invalid target %q: %w", n.Target, err)
+			a.audit(gates.AuditEntry{Tool: n.ToolName, Params: n.Params, Target: n.Target,
+				Username: usernameOf(scope), TriggerID: triggerID,
+				RunID: actionRunID(ctx, graph, triggerID), Intent: int(intent), Error: err.Error()})
+			ch <- a.finish(ctx, n, "", nil, err)
+			return
+		}
+		if resolved != n.Target {
+			log.Printf("[dag] node %s: target %q is %q", n.ID, n.Target, resolved)
+			n.Target = resolved
+		}
+	}
+
 	// The target the step runs on: named, and allowed by the run's scope at
 	// the step's impact. Asked before the step goes to this node or another,
 	// so neither path can skip it. See target_scope.go.
@@ -366,12 +387,6 @@ func (a *Agent) fireNode(ctx context.Context, n *Node, graph *Graph,
 		if err := scopeAllows(n.ToolName, scope); err != nil {
 			auditRemote("", err)
 			ch <- a.finish(ctx, n, "", nil, err)
-			return
-		}
-		if err := a.validateTarget(n.Target); err != nil {
-			log.Printf("[dag] node %s: invalid target %q: %v", n.ID, n.Target, err)
-			auditRemote("", err)
-			ch <- a.finish(ctx, n, "", nil, fmt.Errorf("invalid target %q: %w", n.Target, err))
 			return
 		}
 		if err := a.checkClearance(ctx, n.ToolName, n.Params, usernameOf(scope)); err != nil {

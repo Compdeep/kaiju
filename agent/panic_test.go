@@ -63,8 +63,8 @@ func TestApplicationCodeThatPanicsDoesNotEndTheRun(t *testing.T) {
 	})
 
 	t.Run("a crashed target check rejects the target", func(t *testing.T) {
-		a := &Agent{targetValid: func(string) error { boom(); return nil }}
-		if err := a.validateTarget("host-1"); err == nil {
+		a := &Agent{targetResolve: func(string) (string, error) { boom(); return "", nil }}
+		if _, err := a.resolveTarget("host-1"); err == nil {
 			t.Error("a check that crashed approved a target for a call")
 		}
 	})
@@ -159,7 +159,7 @@ func TestEveryCallIntoApplicationCodeIsGuarded(t *testing.T) {
 		{"Answer", "answer.go", "writeAnswer"},
 		{"Unattended", "unattended.go", "unattended"},
 		{"TokenCategory", "token_category.go", "tokenCategory"},
-		{"ValidateTarget", "remote.go", "validateTarget"},
+		{"ResolveTarget", "remote.go", "resolveTarget"},
 		{"RunTargets", "remote.go", "runTargets"},
 		{"TargetPlatform", "remote.go", "targetPlatform"},
 		{"Remote", "remote.go", "remoteExecute"},

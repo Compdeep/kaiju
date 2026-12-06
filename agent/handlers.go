@@ -58,8 +58,8 @@ func (a *Agent) applyHandlers(cfg Config) {
 	if cfg.Privileged != nil {
 		a.privileged = cfg.Privileged
 	}
-	if cfg.ValidateTarget != nil {
-		a.targetValid = cfg.ValidateTarget
+	if cfg.ResolveTarget != nil {
+		a.targetResolve = cfg.ResolveTarget
 	}
 	if cfg.RunTargets != nil {
 		a.targetLister = cfg.RunTargets

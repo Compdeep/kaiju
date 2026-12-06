@@ -81,7 +81,7 @@ var frozenPrompts = map[string]frozenPrompt{
 	"INTERJECTION":    {"417d206c70b452b2", 788},
 	"CLASSIFIER":      {"1f813616ac1a9d88", 270},
 	"CURATOR":         {"7345d945b7f1b76f", 3199},
-	"CHAT":            {"da887f1e924ef207", 2458},
+	"CHAT":            {"9c7f7fa6577ccefe", 2534},
 	"VISION":          {"a34b6cb0dc575294", 218},
 	"REACT":           {"362f4031657d6e52", 1635},
 }

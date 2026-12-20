@@ -165,13 +165,14 @@ Return ONLY the raw JSON object. No commentary or Markdown.
 ## Classification scope
 
 Classify `mode`, top-level `intent`, `groups`, `compute_mode`, and
-`needs_synthesis` from the CURRENT query.
+`needs_synthesis` from the CURRENT query, read with the task record when one
+is given. When a query refers to the task ("it", "fix it", "do it", "try
+again"), the record says what it refers to and the query says what to do with
+it: do it, explain it, inspect it, change it or stop it.
 
-Use Prior Context, if present, only to:
-
-- resolve references such as "it", "that file", "fix it", or "try again";
-- understand the project and select relevant skills; and
-- preserve concrete identifiers needed by downstream stages.
+Use Prior Context, if present, only to understand the project and select
+relevant skills. It is the system's own reply: never take the task, the
+intent or an identifier from it.
 
 Do not continue an earlier task unless the current query asks for it. An
 unrelated current query must not inherit the classification of prior work.
@@ -207,7 +208,7 @@ current query or an earlier one — verbatim in its appropriate field:
 
 - `urls`: complete URLs, including query parameters;
 - `paths`: file and directory paths. Copy one only when it is written out in the
-  current query or in Prior Context. A target the user described rather than named —
+  person's messages or in the task record's facts. A target the user described rather than named —
   "the architecture document", "the config", "that script" — belongs in `intent` as
   the description it is, and leaves `paths` empty. Do not write the filename such a
   thing usually has: a plan can find the real one in a single step, and a name that
@@ -229,9 +230,8 @@ execution. A missing identifier can be discovered by a later stage; an incorrect
 one may be mistaken for a trusted value.
 
 For a contextual follow-up such as `"try again"` or `"fix it"`, carry forward
-the identifiers required to perform the referenced task, but only when they meet
-the provenance rule above. Do not carry unrelated identifiers merely because
-they appeared earlier.
+the identifiers the referenced task needs from the task record's facts. Do not
+carry unrelated identifiers merely because they appeared earlier.
 
 ## Fields
 

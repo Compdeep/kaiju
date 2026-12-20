@@ -94,8 +94,9 @@ func (r *TaskRecord) classifyBlock() string {
 		"A later message overrides an earlier one where they conflict: what it replaces goes in corrections. " +
 		"Keep every fact the work still depends on. Done is written by the system from what the tools did; " +
 		"move an item from pending only when done shows it. " +
-		"Classify the current message as a step of the objective: a message that refers to the task " +
-		"(\"do it\", \"use your tools\", \"try again\") asks for what pending says, and context.intent says that.\n")
+		"Classify the current message as a step of the objective: for a message that refers to the task " +
+		"(\"do it\", \"use your tools\", \"try again\"), the record says what it refers to and the message says " +
+		"what to do with it, and context.intent says that.\n")
 	return b.String()
 }
 

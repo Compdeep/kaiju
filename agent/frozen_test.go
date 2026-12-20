@@ -66,7 +66,7 @@ var frozenPrompts = map[string]frozenPrompt{
 	// The chat lane's. Split out of ROUTE because the two lanes ask different
 	// things, and asking both in one reply let the words starve the decision.
 	"RECALL":          {"867c79be8a26ea3e", 1196},
-	"PREFLIGHT":       {"824e7703bdb0141a", 5832},
+	"PREFLIGHT":       {"eaa5fc4120ec73dc", 5998},
 	"EXECUTIVE":       {"d34f90714bd91976", 5270},
 	"AGGREGATOR":      {"16c7ab6045ce7616", 3782},
 	"REFRAME_PLAN":    {"38e0608552a210d1", 3921},

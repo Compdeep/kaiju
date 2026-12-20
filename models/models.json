@@ -1,7 +1,104 @@
 {
+  "_local_note": "LOCAL ONLY, DO NOT CHECK IN: the 13 family=unrestricted (NSFW chat lane) entries were added by hand on this machine. The checked-in file is models/models.json.orig; restore it with git checkout models/models.json before committing.",
   "_comment": "kaiju model catalog. thinking = the model reasons BY DEFAULT, which is what kaiju gets since it sends no parameter unless a lane forces one off. A model that merely SUPPORTS reasoning but does not default to it \u2014 every Claude \u2014 is false; on the modern lines it is a SWITCH the request can turn off, not a fixed property, so it no longer excludes a model from a tool-calling lane. tool_call_ok = can emit a small forced tool call (router/executor budgets) with reasoning off where it has one; BENCH-VERIFIED where verified=true (docs/router-model-bench.md), else inferred from the family. roles: which lanes a picker should offer the model for. Refreshed 2026-09-05 against the live OpenRouter catalogue: context_tokens and max_output_tokens are that provider's published figures.",
   "version": 3,
   "models": [
+    {
+      "id": "aion-labs/aion-3.0",
+      "name": "Aion 3.0",
+      "family": "unrestricted",
+      "context": "131K",
+      "context_tokens": 131072,
+      "max_output_tokens": 32768,
+      "provider": "openrouter",
+      "thinking": true,
+      "reasoning_optional": false,
+      "tools": true,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
+      "id": "aion-labs/aion-3.0-mini",
+      "name": "Aion 3.0 Mini",
+      "family": "unrestricted",
+      "context": "131K",
+      "context_tokens": 131072,
+      "max_output_tokens": 32768,
+      "provider": "openrouter",
+      "thinking": true,
+      "reasoning_optional": false,
+      "tools": true,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
+      "id": "aion-labs/aion-3.5",
+      "name": "Aion 3.5",
+      "family": "unrestricted",
+      "context": "262K",
+      "context_tokens": 262144,
+      "max_output_tokens": 32768,
+      "provider": "openrouter",
+      "thinking": true,
+      "reasoning_optional": false,
+      "tools": true,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
+      "id": "aion-labs/aion-3.5-mini",
+      "name": "Aion 3.5 Mini",
+      "family": "unrestricted",
+      "context": "262K",
+      "context_tokens": 262144,
+      "max_output_tokens": 32768,
+      "provider": "openrouter",
+      "thinking": true,
+      "reasoning_optional": false,
+      "tools": true,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
+      "id": "anthracite-org/magnum-v4-72b",
+      "name": "Magnum v4 72B",
+      "family": "unrestricted",
+      "params": "72B",
+      "context": "32K",
+      "context_tokens": 32768,
+      "max_output_tokens": 4096,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
     {
       "id": "anthropic/claude-fable-5.1",
       "name": "Claude Fable 5.1",
@@ -198,6 +295,26 @@
         "answer",
         "planner",
         "executor"
+      ]
+    },
+    {
+      "id": "cognitivecomputations/dolphin-mistral-24b-venice-edition",
+      "name": "Venice Uncensored 24B",
+      "family": "unrestricted",
+      "params": "24B",
+      "context": "128K",
+      "context_tokens": 128000,
+      "max_output_tokens": 8192,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
       ]
     },
     {
@@ -544,6 +661,25 @@
       ]
     },
     {
+      "id": "minimax/minimax-m2-her",
+      "name": "MiniMax M2-her",
+      "family": "unrestricted",
+      "context": "65K",
+      "context_tokens": 65536,
+      "max_output_tokens": 2048,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
       "id": "moonshotai/kimi-k2.5",
       "name": "Kimi K2.5",
       "family": "kimi",
@@ -632,6 +768,26 @@
         "low",
         "high",
         "max"
+      ]
+    },
+    {
+      "id": "nousresearch/hermes-4-405b",
+      "name": "Hermes 4 405B",
+      "family": "unrestricted",
+      "params": "405B",
+      "context": "131K",
+      "context_tokens": 131072,
+      "max_output_tokens": 117964,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": true,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
       ]
     },
     {
@@ -1214,6 +1370,90 @@
         "router"
       ],
       "reasoning_budget": true
+    },
+    {
+      "id": "sao10k/l3.1-euryale-70b",
+      "name": "Euryale L3.1 70B",
+      "family": "unrestricted",
+      "params": "70B",
+      "context": "131K",
+      "context_tokens": 131072,
+      "max_output_tokens": 16384,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
+      "id": "thedrummer/cydonia-24b-v4.1",
+      "name": "Cydonia 24B",
+      "family": "unrestricted",
+      "params": "24B",
+      "context": "131K",
+      "context_tokens": 131072,
+      "max_output_tokens": 117964,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ],
+      "sampling": {
+        "temperature": 1,
+        "min_p": 0.05
+      }
+    },
+    {
+      "id": "thedrummer/skyfall-36b-v2",
+      "name": "Skyfall 36B",
+      "family": "unrestricted",
+      "params": "36B",
+      "context": "32K",
+      "context_tokens": 32768,
+      "max_output_tokens": 29491,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
+    },
+    {
+      "id": "thedrummer/unslopnemo-12b",
+      "name": "UnslopNemo 12B",
+      "family": "unrestricted",
+      "params": "12B",
+      "context": "1M",
+      "context_tokens": 1024000,
+      "max_output_tokens": 819200,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": false,
+      "tools": false,
+      "tool_call_ok": false,
+      "verified": false,
+      "vision": false,
+      "chat": true,
+      "roles": [
+        "chat"
+      ]
     },
     {
       "id": "thinkingmachines/inkling-small",
@@ -2471,6 +2711,187 @@
       ]
     },
     {
+      "id": "gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6",
+      "context": "1M",
+      "context_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "provider": "openai",
+      "thinking": true,
+      "reasoning_optional": false,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner",
+        "executor"
+      ]
+    },
+    {
+      "id": "gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6",
+      "context": "1M",
+      "context_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "provider": "openai",
+      "thinking": true,
+      "reasoning_optional": false,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner"
+      ]
+    },
+    {
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "family": "gpt-6",
+      "context": "1M",
+      "context_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "provider": "openai",
+      "thinking": true,
+      "reasoning_optional": true,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner",
+        "executor",
+        "router"
+      ], "reasoning_efforts": ["low", "medium", "high"]},
+    {
+      "id": "gpt-5.5",
+      "name": "GPT-5.5",
+      "family": "gpt-5",
+      "context": "1M",
+      "context_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "provider": "openai",
+      "thinking": true,
+      "reasoning_optional": true,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner",
+        "executor",
+        "router"
+      ]
+    },
+    {
+      "id": "gpt-5.4-mini",
+      "name": "GPT-5.4 Mini",
+      "family": "gpt-5",
+      "context": "400K",
+      "context_tokens": 400000,
+      "max_output_tokens": 128000,
+      "provider": "openai",
+      "thinking": true,
+      "reasoning_optional": true,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "executor",
+        "router"
+      ]
+    },
+    {
+      "id": "gpt-5.4-nano",
+      "name": "GPT-5.4 Nano",
+      "family": "gpt-5",
+      "context": "400K",
+      "context_tokens": 400000,
+      "max_output_tokens": 128000,
+      "provider": "openai",
+      "thinking": true,
+      "reasoning_optional": true,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "executor",
+        "router"
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-sol",
+      "name": "GPT-6.2 Sol",
+      "family": "gpt-6",
+      "context": "1M",
+      "context_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "provider": "openrouter",
+      "thinking": true,
+      "reasoning_optional": false,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner",
+        "executor"
+      ]
+    },
+    {
+      "id": "openai/gpt-6.2-astra",
+      "name": "GPT-6.2 Astra",
+      "family": "gpt-6",
+      "context": "1M",
+      "context_tokens": 1050000,
+      "max_output_tokens": 128000,
+      "provider": "openrouter",
+      "thinking": true,
+      "reasoning_optional": true,
+      "sampling": {"temperature": 1},
+      "thinking_sampling": {"temperature": 1},
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner"
+      ]
+    },
+    {
       "id": "anthropic/claude-haiku-5.5",
       "name": "Claude Haiku 5.5",
       "family": "claude",
@@ -2785,6 +3206,52 @@
       "roles": [
         "answer",
         "executor"
+      ]
+    },
+    {
+      "id": "google.gemma-4-31b",
+      "name": "Gemma 4 31B",
+      "family": "gemma",
+      "params": "31B",
+      "context": "262K",
+      "context_tokens": 262144,
+      "max_output_tokens": 16384,
+      "provider": "bedrock",
+      "thinking": false,
+      "reasoning_optional": true,
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner",
+        "executor",
+        "router"
+      ]
+    },
+    {
+      "id": "google/gemma-4-31b-it",
+      "name": "Gemma 4 31B",
+      "family": "gemma",
+      "params": "31B",
+      "context": "262K",
+      "context_tokens": 262144,
+      "max_output_tokens": 16384,
+      "provider": "openrouter",
+      "thinking": false,
+      "reasoning_optional": true,
+      "tools": true,
+      "tool_call_ok": true,
+      "verified": false,
+      "vision": true,
+      "chat": false,
+      "roles": [
+        "answer",
+        "planner",
+        "executor",
+        "router"
       ]
     },
     {

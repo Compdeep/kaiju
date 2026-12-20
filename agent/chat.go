@@ -204,8 +204,9 @@ func sayBlock(say string) string {
 		"and do not say that tools are unavailable unless it says so."
 }
 
-// historyProvenanceNote lists which recent turns ran tools, newest last, or returns
-// "" when none of them is known to have.
+// historyProvenanceNote lists what recent turns ran, newest last, read from their
+// traces: their steps and outcomes, or "no tools ran" for a turn that planned
+// none. "" when nothing is known for any of them.
 //
 // Only turns with provenance are listed. A turn with none is left out rather than
 // called toolless: most stored history predates tracing, and a chat-lane reply never

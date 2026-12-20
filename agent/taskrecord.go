@@ -150,9 +150,10 @@ func (r *TaskRecord) section() string {
 	}
 	return "## Task record\n\n" + r.render() +
 		"\nThis is what the person has asked for across the conversation, kept between turns, " +
-		"with their corrections applied. Where it and a reading of the latest message differ, the record holds. " +
-		"The request is met when its objective is met and nothing in pending is left; a change that is not the one " +
-		"asked for does not meet it.\n\n"
+		"with their corrections applied. Use it to read short follow-ups and references to earlier instructions; " +
+		"a new instruction or correction from the person takes precedence over an entry it conflicts with. " +
+		"The request is met when its objective is met within its constraints and nothing in pending is left; " +
+		"a change that is not the one asked for does not meet it.\n\n"
 }
 
 func (r *TaskRecord) render() string {

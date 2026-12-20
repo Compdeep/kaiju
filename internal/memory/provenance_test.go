@@ -1,6 +1,10 @@
 package memory
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 // The two shapes, taken from real stored traces.
 //
@@ -83,5 +87,18 @@ func TestProvenanceOfAPlannedAnswer(t *testing.T) {
 	trace := `[{"id":"n0","type":"preflight","state":"resolved"},{"id":"n1","type":"executive","state":"resolved"}]`
 	if got := Provenance(trace); got != "no tools ran" {
 		t.Errorf("Provenance(planned answer) = %q, want \"no tools ran\"", got)
+	}
+}
+
+// A long run keeps its last steps, so its latest failure is not the one cut.
+func TestALongRunKeepsItsLastSteps(t *testing.T) {
+	var nodes []string
+	for i := 0; i < 15; i++ {
+		nodes = append(nodes, fmt.Sprintf(`{"type":"tool","tool":"t%d","state":"resolved"}`, i))
+	}
+	nodes = append(nodes, `{"type":"tool","tool":"bash","state":"failed","err":"boom"}`)
+	got := Provenance("[" + strings.Join(nodes, ",") + "]")
+	if !strings.HasPrefix(got, "4 earlier steps not shown; ") || !strings.HasSuffix(got, "bash: failed (boom)") {
+		t.Errorf("the last steps were not kept: %s", got)
 	}
 }

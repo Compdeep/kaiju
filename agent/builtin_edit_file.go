@@ -102,7 +102,7 @@ var editFileParamSchema = json.RawMessage(`{
 			"items": {"type": "string"},
 			"minItems": 1,
 			"maxItems": 1,
-			"description": "The one file to edit or create. The Coder receives its current content and emits text-match edits; for a path that does not yet exist it emits full content. To change several files, plan one edit_file step per file, each depending on the one before, with a goal for that file alone."
+			"description": "The one file to edit or create. The Coder receives its current content and emits text-match edits; for a path that does not yet exist it emits full content. To change several files, plan one edit_file step per file, with a goal for that file alone. Add dependencies where a later edit relies on an earlier one."
 		},
 		"goal": {"type": "string", "description": "What the Coder should do to the file (e.g., 'add CORS middleware', 'fix the missing comma on line 11', 'implement the health endpoint')."},
 		"language": {"type": "string", "description": "Optional language hint. Auto-detected from the file extension if omitted."},

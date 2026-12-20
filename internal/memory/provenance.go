@@ -48,8 +48,8 @@ func (f stepFact) String() string {
 	return name + ": " + f.outcome
 }
 
-// maxFacts bounds the line: a long run is summarised by its first steps and a
-// count, so one turn cannot fill the planner's history.
+// maxFacts bounds the line: a long run is summarised by its last steps and a
+// count of the earlier ones, so one turn cannot fill the planner's history.
 const maxFacts = 12
 
 // Provenance returns what a turn ran, one entry per step in order, e.g.
@@ -105,8 +105,10 @@ func Provenance(dagTrace string) string {
 		parts = append(parts, part)
 		i = j
 	}
-	if len(parts) > maxFacts {
-		parts = append(parts[:maxFacts], fmt.Sprintf("and %d more", len(parts)-maxFacts))
+	// The latest steps are kept: a run's last failure is what the next turn
+	// most needs to know.
+	if n := len(parts) - maxFacts; n > 0 {
+		parts = append([]string{fmt.Sprintf("%d earlier steps not shown", n)}, parts[n:]...)
 	}
 	return strings.Join(parts, "; ")
 }

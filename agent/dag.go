@@ -442,6 +442,10 @@ type Graph struct {
 	// to be returned verbatim as the reply. Carried here so the aggregator can
 	// say the same things to the reader they were written about.
 	DirectAnswer string
+	// NoStepReason is what the planner wrote when a re-plan added no step: its
+	// reason, a question or a refusal. Not the answer — the steps that ran are
+	// — but the person is told it, so a refusal can be answered.
+	NoStepReason string
 	Preflight    *PreflightResult // preflight result (mode/intent/skills/compute-mode); per-investigation, read by the planner
 	replanLog    []string         // one compact line per completed replan round, for the reflector's ## History (mu-protected)
 }

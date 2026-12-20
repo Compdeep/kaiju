@@ -91,7 +91,7 @@ func TestTheSchedulerTreatsNoMoveAsAStop(t *testing.T) {
 	if !strings.Contains(branch, `State: "resolved"`) {
 		t.Error("the planning node is still marked failed for a run that simply stopped")
 	}
-	if strings.Contains(branch, "noMove.Answer)") {
+	if strings.Contains(branch, ", noMove.Answer)") {
 		t.Error("the planner's recalled answer is being used as the run's outcome — " +
 			"see TestAnEmptyRePlanIsRefused")
 	}
@@ -164,5 +164,22 @@ func TestAGapBesideRealStepsStillPlans(t *testing.T) {
 	}
 	if tool.calls != 1 {
 		t.Errorf("the real step ran %d times, want once — a gap beside it must not stop the plan", tool.calls)
+	}
+}
+
+// A re-plan's reason for adding no step reaches the aggregator as a reason.
+//
+// It used to be dropped, so a refusal reached the person as "not done" with no
+// reason, and they could not answer it. It is still not the outcome
+// (TestAnEmptyRePlanIsRefused).
+func TestAnEmptyRePlansReasonReachesTheAggregator(t *testing.T) {
+	const why = "I won't add this: it reads as a way round a filter."
+	a := &Agent{}
+	got := a.assembleAggregatorPrompt(Trigger{}, &Graph{NoStepReason: why}, nil)
+	if !strings.Contains(got, why) || !strings.Contains(got, "## Why no further step was taken") {
+		t.Errorf("the planner's reason is not in the aggregator's prompt:\n%s", got)
+	}
+	if got := a.assembleAggregatorPrompt(Trigger{}, &Graph{}, nil); strings.Contains(got, "## Why no further step was taken") {
+		t.Errorf("a run with no reason shows the section:\n%s", got)
 	}
 }

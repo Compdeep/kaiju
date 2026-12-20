@@ -1833,7 +1833,9 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 								// for one instead of planning, and it is recalled
 								// rather than computed — the reflector's account of
 								// what actually ran is what the user gets. See
-								// TestAnEmptyRePlanIsRefused.
+								// TestAnEmptyRePlanIsRefused. Its reason is passed on
+								// as a reason (Graph.NoStepReason).
+								graph.NoStepReason = strings.TrimSpace(noMove.Answer)
 								concludeReplan("the planner had no further step to add", "")
 								break
 							}

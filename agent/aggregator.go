@@ -155,6 +155,16 @@ func (a *Agent) assembleAggregatorPrompt(trigger Trigger, graph *Graph, gateCtx 
 			"conclusion, not a transcript, and anything not in it was not established.\n\n")
 	}
 
+	// What the planner wrote when it added no step on a re-plan: a reason, a
+	// question or a refusal. Dropped, a refusal reached the person as "not
+	// done" with no reason, so they could not answer it.
+	if graph != nil && graph.NoStepReason != "" {
+		sb.WriteString("## Why no further step was taken\n\n")
+		sb.WriteString(graph.NoStepReason)
+		sb.WriteString("\n\nThe planner wrote this instead of adding a step. It is not a result: " +
+			"tell the person its reason or question in full, and do not present it as something a step found.\n\n")
+	}
+
 	// Failed and skipped step warnings — must be prominent so the aggregator
 	// doesn't claim success for things that didn't happen.
 	if graph != nil {

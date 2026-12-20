@@ -2,6 +2,7 @@ package agent
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/Compdeep/kaiju/agent/llm"
@@ -11,20 +12,40 @@ import (
 // on the run context, set once at the API boundary.
 type visionImagesKey struct{}
 
+type visionImages struct {
+	uris  []string
+	names []string
+}
+
 // WithVisionImages returns ctx carrying images to attach to heavy-lane LLM calls
-// when the resolved model is vision-capable. No-op for an empty list.
-func WithVisionImages(ctx context.Context, images []string) context.Context {
+// when the resolved model is vision-capable, and their file names, which the
+// router is told. No-op for an empty list.
+func WithVisionImages(ctx context.Context, images []string, names ...string) context.Context {
 	if len(images) == 0 {
 		return ctx
 	}
-	return context.WithValue(ctx, visionImagesKey{}, images)
+	return context.WithValue(ctx, visionImagesKey{}, visionImages{uris: images, names: names})
 }
 
 func visionImagesFrom(ctx context.Context) []string {
-	if v, ok := ctx.Value(visionImagesKey{}).([]string); ok {
-		return v
+	v, _ := ctx.Value(visionImagesKey{}).(visionImages)
+	return v.uris
+}
+
+// imagesNote tells the router a turn comes with images, by count and base file
+// name only. The router reads text, so a turn with a logo attached and "use this
+// in the signature" looked like a question about nothing; and an image turn
+// skipped the router altogether (chat 554d9311, 2026-12-20). "" with none.
+func imagesNote(ctx context.Context) string {
+	v, _ := ctx.Value(visionImagesKey{}).(visionImages)
+	if len(v.uris) == 0 {
+		return ""
 	}
-	return nil
+	note := fmt.Sprintf("\n\nThis message comes with %d image(s)", len(v.uris))
+	if len(v.names) > 0 {
+		note += ": " + strings.Join(v.names, ", ")
+	}
+	return note + "."
 }
 
 // IsVisionModel reports whether a model id accepts image input. Kept as a

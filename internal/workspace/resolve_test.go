@@ -18,11 +18,11 @@ func TestResolve_RelativePathsBehaveExactlyAsBefore(t *testing.T) {
 		wantAllow bool
 		why       string
 	}{
-		{"project/app.py", true, "inside an allowed zone"},
-		{"media/out.png", true, "inside an allowed zone"},
-		{"cmd/main.go", false, "not in an allowed zone — this is the 2026-04-18 case"},
-		{"app.py", false, "the workspace root is not a zone"},
-		{"project/../cmd/main.go", false, "an escape that lands outside the zones"},
+		{"project/app.py", true, "inside the workspace"},
+		{"media/out.png", true, "inside the workspace"},
+		{"app.py", true, "the user's own folder on the command line; the gate grades it"},
+		{"sessions/s1/worklog", false, "kaiju's own metadata"},
+		{"project/../sessions/s1/worklog", false, "an escape that lands in kaiju's metadata"},
 		{"../outside.txt", false, "an escape out of the workspace entirely"},
 	} {
 		got, err := Resolve(ws, c.path)
@@ -56,12 +56,12 @@ func TestResolve_AllowsANamedLocationOutsideTheWorkspace(t *testing.T) {
 }
 
 // THE ONE THAT MATTERS. Permitting rooted paths must not become a way around the
-// zones: the same file refused as cmd/main.go must stay refused when spelled out
-// in full, or the protection is decorative.
+// protection: the same file refused as sessions/x must stay refused when spelled
+// out in full, or the protection is decorative.
 func TestResolve_ARootedPathInsideTheWorkspaceStillObeysTheZones(t *testing.T) {
 	ws := "/srv/agent/workspace"
 
-	refused := filepath.Join(ws, "cmd", "kaiju", "main.go")
+	refused := filepath.Join(ws, "sessions", "s1", "worklog")
 	if got, err := Resolve(ws, refused); err == nil {
 		t.Fatalf("writing the agent's own tree must stay refused however the path is spelled, got %q", got)
 	}

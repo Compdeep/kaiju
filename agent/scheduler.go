@@ -528,7 +528,7 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 		case ExecutionAgent:
 			// No routing: its answer would only be discarded. Prepare the plan
 			// directly, so this mode always has full skills and context.
-			pf = a.classifyInvestigate(ctx, trigger.ID, query, trigger.History)
+			pf = a.classifyInvestigate(ctx, trigger.ID, query, trigger.History, trigger.TaskRecord)
 			pf.Mode = "agent"
 		case ExecutionChat:
 			// No routing either, for the opposite reason. A turn reaching the
@@ -552,13 +552,14 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 				// regardless, so the agent branch has no use for it.
 				pf = &PreflightResult{Mode: "chat", LackingContext: lacking, Thinking: want}
 			default: // "agent"
-				pf = a.classifyInvestigate(ctx, trigger.ID, query, trigger.History)
+				pf = a.classifyInvestigate(ctx, trigger.ID, query, trigger.History, trigger.TaskRecord)
 			}
 		}
 		// Preflight's two answers have to agree with each other, and whether it
 		// may adjust one of them depends on the run — so it happens here, where
 		// the trigger is, rather than inside the validation of the model's reply.
 		a.reconcileComputeIntent(trigger, pf)
+		pf.Task = trigger.TaskRecord
 
 		a.broadcastDAGEvent(graph, DAGEvent{Type: "node", NodeID: "preflight", Node: stamp(preflightAt, &NodeInfo{
 			ID: "preflight", Type: "preflight", State: "resolved", Tag: "reading the request",
@@ -696,13 +697,7 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 	// IGX: resolve intent — use planner-inferred intent for auto, else structural
 	intent := trigger.Intent()
 	if planResult.WasAuto {
-		intent = planResult.InferredIntent
-		// Cap by user's scope ceiling (planner can't escalate beyond what
-		// the user is allowed to request)
-		if trigger.Scope != nil && gates.Intent(trigger.Scope.MaxIntent) < intent {
-			log.Printf("[dag] executive inferred %s but user scope caps at %d, capping", intent, trigger.Scope.MaxIntent)
-			intent = gates.Intent(trigger.Scope.MaxIntent)
-		}
+		intent = a.autoIntent(trigger, planResult.InferredIntent)
 	}
 	// Pinned or inferred, never past this node's clearance: a remote step
 	// carries the run's intent (remoteLevel), and a pin was trusted outright,
@@ -1850,6 +1845,18 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 							ID: planID, Type: "executive", State: "resolved", Tag: fmt.Sprintf("replan %d", replanCount),
 							Tools: replanResult.Tools, Objective: replanResult.Objective}})
 
+						// Auto's rank is what the run's plans need, not what the
+						// first one did: a first plan that only read files fixed
+						// the run at observe, and the edit planned after it was
+						// refused (chat 554d9311, 2026-12-20). Raised, never
+						// lowered, and capped as the first one was.
+						if replanResult.WasAuto {
+							if raised := a.capToClearance(a.autoIntent(trigger, replanResult.InferredIntent)); raised > intent {
+								log.Printf("[dag] replan #%d raises the run's intent %s → %s", replanCount, intent, raised)
+								intent = raised
+							}
+						}
+
 						newNodes, gerr := planStepsToNodes(replanResult.Steps, graph, budget, a.registry, dagMode)
 						if gerr != nil {
 							concludeReplan(fmt.Sprintf("replan graft failed: %v", gerr), "")
@@ -2492,7 +2499,7 @@ func (a *Agent) RunDAGSync(ctx context.Context, trigger Trigger) (*SyncResult, e
 				// If it fails, the planner's own text is still the answer — a clumsy
 				// reply beats none.
 				if a.cfg.DirectAnswerAsChat && convErr.Planned && len(visionImagesFrom(answerCtx)) == 0 {
-					if written, ok := a.writeDirectAnswerAsChat(answerCtx, trigger, graph); ok {
+					if written, ok := a.writeDirectAnswerAsChat(answerCtx, trigger, graph, convErr.Text); ok {
 						// notrecorded: answered without planning — see TestEveryRunExitRecords
 						return &SyncResult{Outcome: written}, nil
 					}
@@ -3074,6 +3081,7 @@ func (a *Agent) twotimeRetry(ctx context.Context, node *Node, comp nodeCompletio
 		}
 	}
 	ctx = a.lockContext(ctx, intent, scope, scopeCap)
+	ctx = a.withFolders(ctx, graph)
 
 	// Through the graph, not the map: the retry below rewrites this parameter
 	// from its own goroutine while the trace reads it. See Graph.SetParam.
@@ -3649,4 +3657,14 @@ func listedNames(evidence string) (names []string, total int) {
 		}
 	}
 	return names, len(payload.Entries)
+}
+
+// autoIntent is the rank an auto run takes from a plan's inferred intent,
+// capped by the user's scope: the planner cannot ask for more than the user may.
+func (a *Agent) autoIntent(trigger Trigger, inferred gates.Intent) gates.Intent {
+	if trigger.Scope != nil && gates.Intent(trigger.Scope.MaxIntent) < inferred {
+		log.Printf("[dag] executive inferred %s but user scope caps at %d, capping", inferred, trigger.Scope.MaxIntent)
+		return gates.Intent(trigger.Scope.MaxIntent)
+	}
+	return inferred
 }

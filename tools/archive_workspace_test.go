@@ -3,8 +3,10 @@ package tools
 import (
 	"archive/zip"
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/Compdeep/kaiju/agent/toolapi"
@@ -31,7 +33,7 @@ func TestArchiveWritesOnlyIntoTheWorkspaceBelowControl(t *testing.T) {
 
 	step := toolapi.WithWritable(toolapi.WithLevel(context.Background(), toolapi.ImpactAffect), work)
 	extract := func(ctx context.Context, dest string) toolapi.ToolMessage {
-		msg, err := NewArchive().ExecuteTyped(ctx, map[string]any{"action": "extract", "archive_path": zipPath, "dest": dest})
+		msg, err := NewArchive("").ExecuteTyped(ctx, map[string]any{"action": "extract", "archive_path": zipPath, "dest": dest})
 		if err != nil {
 			t.Fatalf("extract into %s: %v", dest, err)
 		}
@@ -50,5 +52,61 @@ func TestArchiveWritesOnlyIntoTheWorkspaceBelowControl(t *testing.T) {
 	}
 	if msg := extract(toolapi.WithLevel(context.Background(), toolapi.ImpactControl), elsewhere); msg.Status != toolapi.StatusOK {
 		t.Errorf("at control: %s", msg.Status)
+	}
+}
+
+// A relative archive_path is read from the workspace, as the file tools read
+// one, not from the directory the process started in.
+func TestArchiveReadsARelativePathFromTheWorkspace(t *testing.T) {
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "uploads", "t1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f, err := os.Create(filepath.Join(work, "uploads", "t1", "x.zip"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	zw := zip.NewWriter(f)
+	w, _ := zw.Create("inside.txt")
+	w.Write([]byte("x"))
+	zw.Close()
+	f.Close()
+
+	msg, err := NewArchive(work).ExecuteTyped(context.Background(), map[string]any{
+		"action": "list", "archive_path": "uploads/t1/x.zip",
+	})
+	if err != nil || msg.Status != toolapi.StatusOK {
+		t.Fatalf("list: %v %+v", err, msg)
+	}
+}
+
+// A relative name in the file list is read from the workspace, as archive_path
+// is, and the entry keeps the name given: an archive made from an upload does
+// not carry the server's directory layout (chat 554d9311, 2026-12-20).
+func TestArchiveCreateReadsTheWorkspaceAndNamesEntriesAsGiven(t *testing.T) {
+	work := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(work, "uploads", "t"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(work, "uploads", "t", "x.txt"), []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	step := toolapi.WithWritable(toolapi.WithLevel(context.Background(), toolapi.ImpactAffect), work)
+	for _, format := range []string{"zip", "tar.gz"} {
+		out := "out." + format
+		msg, err := NewArchive(work).ExecuteTyped(step, map[string]any{
+			"action": "create", "archive_path": out, "format": format, "files": []any{"uploads/t"}})
+		if err != nil || msg.Status != toolapi.StatusOK {
+			t.Fatalf("%s: create = %+v, %v", format, msg, err)
+		}
+		list, err := NewArchive(work).ExecuteTyped(step, map[string]any{
+			"action": "list", "archive_path": out, "format": format})
+		if err != nil {
+			t.Fatalf("%s: list: %v", format, err)
+		}
+		listed := fmt.Sprint(list.Content, list.Data)
+		if !strings.Contains(listed, "uploads/t/x.txt") || strings.Contains(listed, work) {
+			t.Errorf("%s: entries = %s, want uploads/t/x.txt and no workspace path", format, listed)
+		}
 	}
 }

@@ -119,7 +119,7 @@ func (a *Agent) fireObserver(ctx context.Context, completedNode *Node,
 	toolSection.WriteString(fmt.Sprintf("Only tools with impact ≤ %d (%s) will succeed.\n\n", int(resolvedIntent), resolvedIntent))
 	a.toolSectionLines(&toolSection, int(resolvedIntent), agentToolName)
 
-	sysPrompt := ComposeSystemPrompt(a.soulPrompt, prompt.Observer) + toolSection.String() + a.environmentSection()
+	sysPrompt := ComposeSystemPrompt(a.soulPrompt, prompt.Observer) + toolSection.String() + a.environmentSection() + a.environmentBlock(graph)
 	userPrompt := sb.String()
 	// One representation across the stages. The observer decides whether a
 	// completed step is worth acting on, and reads the same arcs every other

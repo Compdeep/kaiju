@@ -49,6 +49,10 @@ type PreflightResult struct {
 	ComputeMode    string // "" (no compute / no opinion) | "shallow" | "deep" — authoritative for the planner
 	NeedsSynthesis bool   // true ⇒ the run must end with the aggregator (a written synthesis), not a short reflector summary — set for deep/multi-source research and "build a section/report" tasks
 
+	// Task is the conversation's task record, the trigger's, updated by the
+	// classify call. Nil when none is kept.
+	Task *TaskRecord
+
 	// LackingContext is what the router asked to have looked up in the earlier
 	// messages, because answering needs something said before the part the model
 	// can see. Empty is the usual answer and means nothing was missing. Only the
@@ -73,13 +77,13 @@ type PreflightResult struct {
 // prompt const stays clean.
 const preflightPriorContextTemplate = `
 
-## Prior Context (project awareness only — do NOT classify based on this)
+## Prior Context (project awareness only)
 
 The previous response this system gave to the user was:
 
 %s
 
-Use this context to identify what KIND of project is being worked on and pick appropriate skills. The project type tells you which skills are relevant. Do NOT use this to decide mode or intent — only the user's current query (the user message below) drives those decisions.`
+Use this context to identify what KIND of project is being worked on and pick appropriate skills. The project type tells you which skills are relevant. It is the system's own reply, not the person's request: do not take the task or the intent from it. The task comes from the person's messages and the task record, when there is one.`
 
 // PreflightContext is what a run is about, with the concrete things it needs
 // held apart from the words describing them.
@@ -215,6 +219,7 @@ type preflightRaw struct {
 	Context        preflightContextRaw `json:"context"`
 	ComputeMode    string              `json:"compute_mode"`
 	NeedsSynthesis bool                `json:"needs_synthesis"`
+	TaskRecord     json.RawMessage     `json:"task_record"`
 }
 
 // mentionsLiveInventory reports whether the query asks about the actual plugins
@@ -294,6 +299,15 @@ func asksToTakePrivilege(query string) bool {
  * never loads the skills it won't use. Fails safe to "chat" (the cheap lane) on
  * any classifier error.
  */
+// Route is routeQuery for a caller that must choose a lane before the run: the
+// API, for a turn with images, which a vision model answers when it is a
+// conversation and the agent plans when it asks for work. Images on ctx
+// (WithVisionImages) are named to the router. Returns "chat" or "agent".
+func (a *Agent) Route(ctx context.Context, triggerID, query string, history []llm.Message) string {
+	mode, _, _ := a.routeQuery(ctx, triggerID, query, history)
+	return mode
+}
+
 // Only reached when nothing has decided yet. A turn set to answer uses
 // recallTerms and its own prompt; a turn set to plan asks nothing at all.
 func (a *Agent) routeQuery(ctx context.Context, triggerID, query string, history []llm.Message) (string, []string, llm.Want) {
@@ -329,7 +343,7 @@ func (a *Agent) routeQuery(ctx context.Context, triggerID, query string, history
 	// log or file rode on a call whose whole job is one word of output — and the
 	// decision never needed the middle of it. Both ends because what a message
 	// asks for is at the start or the end, not the bulk in between.
-	msgs = append(msgs, llm.Message{Role: "user", Content: capQuery(query)})
+	msgs = append(msgs, llm.Message{Role: "user", Content: capQuery(query) + imagesNote(ctx)})
 	ctx = withTrace(ctx, TraceID{NodeType: "preflight", Tag: "route"})
 	resp, err := a.completeRoute(ctx, &llm.ChatRequest{
 		Messages:    msgs,
@@ -665,7 +679,7 @@ func routeContext(history []llm.Message) []llm.Message {
  * compute mode. The skill manifest is built here — only reached on the
  * investigate path. Any missing/malformed field falls back to a safe default.
  */
-func (a *Agent) classifyInvestigate(ctx context.Context, triggerID, query string, history []llm.Message) *PreflightResult {
+func (a *Agent) classifyInvestigate(ctx context.Context, triggerID, query string, history []llm.Message, rec *TaskRecord) *PreflightResult {
 	if a.classifyStub != nil {
 		return a.classifyStub(query, history)
 	}
@@ -690,6 +704,9 @@ func (a *Agent) classifyInvestigate(ctx context.Context, triggerID, query string
 		sysPrompt += fmt.Sprintf(preflightPriorContextTemplate, Text.TruncateLog(priorContext, 1500))
 		log.Printf("[dag] preflight: injected prior context (%d chars truncated to 1500)", len(priorContext))
 	}
+	// The task record and the messages not yet folded into it, updated by
+	// this same call: no extra stage, and a chat turn costs nothing.
+	sysPrompt += rec.classifyBlock()
 
 	// Build message list: system prompt (with optional prior context) then
 	// the current user query as the ONLY user message. We deliberately do
@@ -705,7 +722,7 @@ func (a *Agent) classifyInvestigate(ctx context.Context, triggerID, query string
 	ctx = withTrace(ctx, TraceID{NodeType: "preflight", Tag: "classify"})
 	resp, err := a.completeLight(ctx, &llm.ChatRequest{
 		Messages:    msgs,
-		Tools:       []llm.ToolDef{preflightSchema()},
+		Tools:       []llm.ToolDef{preflightSchema(rec != nil)},
 		ToolChoice:  "required",
 		Temperature: 0.0,
 		// Eight fields share this, and two of them are open-ended: context is
@@ -753,6 +770,15 @@ func (a *Agent) classifyInvestigate(ctx context.Context, triggerID, query string
 		log.Printf("[dag] preflight: dropping %d path(s) on a first turn with no prior context: %v",
 			len(out.Context.Paths), out.Context.Paths)
 		out.Context.Paths = nil
+	}
+
+	if rec != nil {
+		if u, ok := parseRecordUpdate(out.TaskRecord); ok {
+			rec.apply(u)
+			log.Printf("[dag] preflight: task record updated: %s", Text.TruncateLog(rec.Objective, 160))
+		} else {
+			log.Printf("[dag] preflight: no task record in the reply, keeping the one there was")
+		}
 	}
 
 	return a.validatePreflight(out)
@@ -958,6 +984,7 @@ func parsePreflight(raw string) (*preflightRaw, error) {
 	get("context", &out.Context)
 	get("compute_mode", &out.ComputeMode)
 	get("needs_synthesis", &out.NeedsSynthesis)
+	get("task_record", &out.TaskRecord)
 
 	// A reply that names no intent is not a preflight result, however well formed.
 	if out.Intent == "" {

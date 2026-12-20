@@ -1113,6 +1113,7 @@ func (a *Agent) executeToolNode(ctx context.Context, n *Node, graph *Graph, budg
 	// The programs the tool starts are locked unless this step may do
 	// everything; see toolapi.Command.
 	ctx = a.lockContext(ctx, intent, scope, scopeCap)
+	ctx = a.withFolders(ctx, graph)
 
 	// Clearance: check external authorization endpoint (if configured)
 	if a.clearanceCheck != nil {

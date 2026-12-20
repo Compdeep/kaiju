@@ -26,7 +26,7 @@
 // Delegation model: edit_file is a thin wrapper that builds the same
 // params compute-shallow would consume and calls agent.runCompute. The
 // Coder pipeline (prompt assembly, edit parsing, ApplyFileEdits,
-// projectPrefix enforcement, workspace safety, worklog logging) is
+// working-directory paths, workspace safety, worklog logging) is
 // reused as-is — edit_file never reimplements any of it.
 //
 // What this tool does NOT do:
@@ -76,9 +76,10 @@ func (e *EditFileTool) Groups() []string {
 
 func (e *EditFileTool) Description() string {
 	return "Edit or create a specific file via the Coder LLM. Use this when " +
-		"you know which file to operate on (e.g., 'fix project/api/server.js', " +
-		"'add a route to project/api/routes.py', 'create project/cfg/app.yaml'). " +
-		"task_files is REQUIRED — it names the file(s) to work on. For data " +
+		"you know which file to operate on (e.g., 'fix api/server.js', " +
+		"'add a route to api/routes.py', 'create cfg/app.yaml'). " +
+		"task_files is REQUIRED — it names the one file to work on; to change " +
+		"several files, plan one edit_file step per file. For data " +
 		"generation without a known file target, use compute instead. For " +
 		"writing bytes already in hand, use file_write."
 }
@@ -99,7 +100,9 @@ var editFileParamSchema = json.RawMessage(`{
 		"task_files": {
 			"type": "array",
 			"items": {"type": "string"},
-			"description": "The file path(s) to edit or create. The Coder receives each existing file's current content and emits text-match edits; for a path that does not yet exist the Coder emits full content. At least one path is required."
+			"minItems": 1,
+			"maxItems": 1,
+			"description": "The one file to edit or create. The Coder receives its current content and emits text-match edits; for a path that does not yet exist it emits full content. To change several files, plan one edit_file step per file, each depending on the one before, with a goal for that file alone."
 		},
 		"goal": {"type": "string", "description": "What the Coder should do to the file (e.g., 'add CORS middleware', 'fix the missing comma on line 11', 'implement the health endpoint')."},
 		"language": {"type": "string", "description": "Optional language hint. Auto-detected from the file extension if omitted."},
@@ -146,7 +149,7 @@ func (e *EditFileTool) Execute(ctx context.Context, params map[string]any) (stri
 //     mode="shallow" and task_files set. All other edit_file params
 //     (goal, language, context, hints) pass through verbatim.
 //  3. Call agent.runCompute. That hits the same code path compute-shallow
-//     uses, so projectPrefix enforcement, ApplyFileEdits, edit logging,
+//     uses, so working-directory paths, ApplyFileEdits, edit logging,
 //     and worklog writes all behave identically. The result string is
 //     returned to the dispatcher unmodified.
 //

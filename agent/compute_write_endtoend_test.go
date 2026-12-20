@@ -323,3 +323,38 @@ func TestEditModeStillReplacesTextInAnExistingFile(t *testing.T) {
 		t.Errorf("the file holds %q, want %q", body, want)
 	}
 }
+
+// A coder step that names no blueprint is given none, though the conversation
+// has one on disk. Loading the latest gave a coder an hour-old debug plan for
+// another job ("Do not change the sender"), and it refused the edit asked of it
+// (chat 554d9311, 2026-12-20).
+func TestACoderStepWithoutABlueprintIsGivenNone(t *testing.T) {
+	const old = "OLD-BLUEPRINT: do not change the sender"
+	model := newStubModel(t, map[string]stubReply{
+		"submit_preflight": {Args: map[string]any{"mode": "agent", "intent": "operate"}},
+		"plan":             computePlanned("write_checklist", nil),
+		"submit_code": {Args: map[string]any{
+			"language": "json", "filename": "c.json", "code": `{}`,
+		}},
+		"reflector_decision": {Args: map[string]any{"decision": "conclude", "outcome": "written"}},
+	})
+	a := agentWithCompute(t, model)
+	dir := blueprintsDir(a.cfg.MetadataDir, "s1")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "_debug_1.blueprint.md"), []byte(old), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tr := operateTrigger("write the checklist")
+	tr.SessionID = "s1"
+	if _, err := a.RunDAGSync(context.Background(), tr); err != nil {
+		t.Fatalf("the run failed: %v", err)
+	}
+	if model.callsTo("submit_code") == 0 {
+		t.Fatalf("the coder was never called: %v", model.functionsCalled())
+	}
+	if model.sawUserContaining(old) || model.sawSystemContaining(old) {
+		t.Error("the coder was shown a blueprint its step did not name")
+	}
+}

@@ -17,38 +17,6 @@ func cliAgent() *Agent {
 	return &Agent{cfg: Config{PathConfig: PathConfig{Workspace: "/home/me/proj", CLIMode: true}}}
 }
 
-// CLI mode: the workspace IS the directory kaiju was started in, so a relative
-// path is already where the user meant. PathConfig has claimed "no project/
-// prefix" about CLI mode since it was written, and nothing implemented it —
-// CLIMode was read in format.go and at bootstrap and nowhere else.
-func TestProjectPrefix_CLIModeAddsNothing(t *testing.T) {
-	a := cliAgent()
-	for _, g := range []*Graph{nil, {ProjectRoot: "project/webapp"}, {ProjectRoot: "/elsewhere"}} {
-		if got := a.projectPrefix(g, []string{"main.go"}); got != "" {
-			t.Errorf("CLI mode prefixed %q; the workspace is already the cwd", got)
-		}
-	}
-}
-
-// An absolute root names a real place, so there is nothing to prepend. Without
-// this the two concatenate into project/<session>//srv/app/docs.
-func TestProjectPrefix_AnAbsoluteRootIsNotPrefixed(t *testing.T) {
-	a := webAgent()
-	got := a.projectPrefix(&Graph{ProjectRoot: "/srv/app/docs"}, nil)
-	if got != "" {
-		t.Errorf("prefix = %q, want none — the root is already a path", got)
-	}
-}
-
-// Web mode with nothing absolute still needs somewhere for a relative path, and
-// that is the case project/<name>/ was invented for.
-func TestProjectPrefix_WebModeStillPlacesRelativeWork(t *testing.T) {
-	got := webAgent().projectPrefix(&Graph{ProjectRoot: "project/webapp"}, nil)
-	if !strings.HasPrefix(got, "project/") {
-		t.Errorf("prefix = %q, want it under project/", got)
-	}
-}
-
 // The tree the coders are shown comes from the project, not from kaiju's state
 // directory. Scanning the workspace handed every deep coder SOUL.md, cookies.txt,
 // de421.bsp and several dozen session UUIDs under the heading "Project Structure".

@@ -138,6 +138,7 @@ func (a *Agent) assembleAggregatorPrompt(trigger Trigger, graph *Graph, gateCtx 
 		sb.WriteString(q)
 		sb.WriteString("\n\n")
 	}
+	sb.WriteString(taskSection(graph))
 
 	// What the planner concluded when it ran nothing.
 	//
@@ -150,7 +151,7 @@ func (a *Agent) assembleAggregatorPrompt(trigger Trigger, graph *Graph, gateCtx 
 		sb.WriteString("## What the planner concluded, without running anything\n\n")
 		sb.WriteString(graph.DirectAnswer)
 		sb.WriteString("\n\nNo step ran this turn, so this is the whole of what was found. " +
-			"Say it to the person who asked, in the second person. Add nothing to it: it is a " +
+			"Say it to the person who asked, in the second person. Add nothing to it and leave nothing out: it is a " +
 			"conclusion, not a transcript, and anything not in it was not established.\n\n")
 	}
 

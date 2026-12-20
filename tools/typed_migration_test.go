@@ -20,7 +20,7 @@ func allTools(t *testing.T) map[string]toolapi.Tool {
 	t.Helper()
 	ws := t.TempDir()
 	return map[string]toolapi.Tool{
-		"archive":        NewArchive(),
+		"archive":        NewArchive(""),
 		"bash":           NewBash(""),
 		"clipboard":      NewClipboard(),
 		"disk_usage":     NewDiskUsage(),

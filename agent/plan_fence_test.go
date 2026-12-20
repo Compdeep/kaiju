@@ -12,7 +12,7 @@ import (
 // Taken from a real reply: qwen3.6-35b-a3b, one OpenRouter host, reasoning on.
 func TestAFencedPlanIsUnwrapped(t *testing.T) {
 	raw := "```json\n" + `{
-  "answer": "",
+  "reply": "",
   "intent": "operate",
   "steps": [
     {"tool":"web_search","tag":"find","params":{"query":"barycenter"},"depends_on":[],"type":"tool"},
@@ -38,7 +38,7 @@ func TestAFencedPlanIsUnwrapped(t *testing.T) {
 // The fence is not always labelled, and the reply often has a blank line before
 // it — both were in the captured replies.
 func TestAFencedPlanIsUnwrappedWithoutALanguageTag(t *testing.T) {
-	raw := "\n\n```\n" + `{"intent":"observe","answer":"","steps":[{"tool":"file_read","tag":"pam","params":{"path":"/etc/pam.d/cron"}}]}` + "\n```\n"
+	raw := "\n\n```\n" + `{"intent":"observe","reply":"","steps":[{"tool":"file_read","tag":"pam","params":{"path":"/etc/pam.d/cron"}}]}` + "\n```\n"
 
 	var p executiveCallPayload
 	if err := parseExecutivePayload(raw, &p); err != nil {
@@ -53,7 +53,7 @@ func TestAFencedPlanIsUnwrappedWithoutALanguageTag(t *testing.T) {
 // links tags like every other repair, against the CLEANED text rather than the
 // fenced original, which parses to nothing.
 func TestAFencedPlanStillLinksItsTags(t *testing.T) {
-	raw := "```json\n" + `{"intent":"operate","answer":"","steps":[
+	raw := "```json\n" + `{"intent":"operate","reply":"","steps":[
   {"tool":"web_search","tag":"find","params":{"query":"x"},"depends_on":[]},
   {"tool":"web_fetch","tag":"read","params":{"url":"y"},"depends_on":["find"]}
 ]}` + "\n```"
@@ -88,7 +88,7 @@ func TestAMalformedPlanWithoutAFenceStillFails(t *testing.T) {
 
 // An unfenced plan is untouched: the common path must not change.
 func TestAPlainPlanIsUnaffected(t *testing.T) {
-	raw := `{"intent":"observe","answer":"","steps":[{"tool":"file_read","tag":"pam","params":{"path":"/etc/pam.d/cron"}}]}`
+	raw := `{"intent":"observe","reply":"","steps":[{"tool":"file_read","tag":"pam","params":{"path":"/etc/pam.d/cron"}}]}`
 
 	var p executiveCallPayload
 	if err := parseExecutivePayload(raw, &p); err != nil {

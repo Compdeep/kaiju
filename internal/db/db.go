@@ -229,6 +229,8 @@ func (d *DB) migrate() error {
 		// thread can still be read and searched, and a summary can say which
 		// messages it replaced. Zero means the message is still live.
 		`ALTER TABLE messages ADD COLUMN compacted_into INTEGER NOT NULL DEFAULT 0`,
+		// What the conversation has asked for, kept between turns (agent.TaskRecord).
+		`ALTER TABLE sessions ADD COLUMN task_record TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE scopes ADD COLUMN cap TEXT NOT NULL DEFAULT '{}'`,
 		// How far a run may go for someone holding this scope. Existing scopes
 		// default to the top of the scale, so adding the column takes nothing away

@@ -104,7 +104,7 @@ func TestNullDecodesLikeAbsent_Observer(t *testing.T) {
 
 func TestNullDecodesLikeAbsent_Plan(t *testing.T) {
 	var a, b executiveCallPayload
-	if err := json.Unmarshal([]byte(`{"steps":[],"answer":null,"intent":null}`), &a); err != nil {
+	if err := json.Unmarshal([]byte(`{"steps":[],"reply":null,"intent":null}`), &a); err != nil {
 		t.Fatalf("nulls did not decode: %v", err)
 	}
 	if err := json.Unmarshal([]byte(`{"steps":[]}`), &b); err != nil {

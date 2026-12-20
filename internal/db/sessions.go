@@ -544,3 +544,43 @@ func (d *DB) PrependMessage(sessionID, role, content string, createdAt int64) (i
 	}
 	return res.LastInsertId()
 }
+
+// TaskRecord returns the session's task record as stored, "" when none.
+func (d *DB) TaskRecord(sessionID string) (string, error) {
+	var rec string
+	err := d.conn.QueryRow(`SELECT task_record FROM sessions WHERE id = ?`, sessionID).Scan(&rec)
+	return rec, err
+}
+
+// SetTaskRecord stores the session's task record.
+func (d *DB) SetTaskRecord(sessionID, rec string) error {
+	_, err := d.conn.Exec(`UPDATE sessions SET task_record = ? WHERE id = ?`, rec, sessionID)
+	return err
+}
+
+// UserMessagesAfter returns the session's user messages with an id above
+// afterID, oldest first, the newest limit of them (limit <= 0: all).
+func (d *DB) UserMessagesAfter(sessionID string, afterID int64, limit int) ([]Message, error) {
+	if limit <= 0 {
+		limit = -1
+	}
+	rows, err := d.conn.Query(
+		`SELECT id, content FROM messages WHERE session_id = ? AND role = 'user' AND id > ?
+		 ORDER BY id DESC LIMIT ?`, sessionID, afterID, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var msgs []Message
+	for rows.Next() {
+		m := Message{SessionID: sessionID, Role: "user"}
+		if err := rows.Scan(&m.ID, &m.Content); err != nil {
+			return nil, err
+		}
+		msgs = append(msgs, m)
+	}
+	for i, j := 0, len(msgs)-1; i < j; i, j = i+1, j-1 {
+		msgs[i], msgs[j] = msgs[j], msgs[i]
+	}
+	return msgs, rows.Err()
+}

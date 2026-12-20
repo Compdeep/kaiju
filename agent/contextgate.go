@@ -1285,14 +1285,12 @@ func (s *workspaceTreeSource) Load(g *Graph, t *Trigger, a *Agent, params map[st
 	depth := paramInt(params, "max_depth", 3)
 	focus := paramString(params, "focus_dir", "")
 
-	root := a.cfg.Workspace
+	// The run's working directory, not the workspace: on a server the
+	// workspace holds every conversation's folder, and a tree of all of them
+	// told a stage nothing about its own (see workspace-plan.md).
+	root := a.folders(g).Work
 	if focus != "" {
-		// Resolve focus relative to workspace.
-		if filepath.IsAbs(focus) {
-			root = focus
-		} else {
-			root = filepath.Join(a.cfg.Workspace, focus)
-		}
+		root = a.workPath(g, focus)
 	}
 	tree := scanWorkspaceTree(root, depth)
 	if tree == "" {

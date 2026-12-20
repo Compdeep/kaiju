@@ -31,7 +31,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 		}
 	}
 	archive := filepath.Join(dir, "bundle.zip")
-	tool := NewArchive()
+	tool := NewArchive("")
 
 	msg, err := tool.ExecuteTyped(controlStep(), map[string]any{
 		"action": "create", "archive_path": archive, "format": "zip",
@@ -89,7 +89,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 
 // An archive that is not there is named in the failure.
 func TestArchiveOnSomethingThatIsNotAnArchive(t *testing.T) {
-	_, err := NewArchive().ExecuteTyped(controlStep(), map[string]any{
+	_, err := NewArchive("").ExecuteTyped(controlStep(), map[string]any{
 		"action": "list", "archive_path": filepath.Join(t.TempDir(), "absent.zip"), "format": "zip"})
 	if err == nil {
 		t.Fatal("listing an archive that does not exist was accepted")

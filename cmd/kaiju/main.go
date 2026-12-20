@@ -535,7 +535,7 @@ func createAgent(cfg *config.Config) *agent.Agent {
 	reg.Replace(tools.NewEnvList(), "builtin")
 	reg.Replace(tools.NewDiskUsage(), "builtin")
 	reg.Replace(tools.NewClipboard(), "builtin")
-	reg.Replace(tools.NewArchive(), "builtin")
+	reg.Replace(tools.NewArchive(cfg.Agent.Workspace), "builtin")
 	reg.Replace(tools.NewGit(), "builtin")
 	reg.Replace(tools.NewPanelPush(), "builtin")
 

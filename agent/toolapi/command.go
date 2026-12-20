@@ -3,7 +3,9 @@ package toolapi
 import (
 	"context"
 	"os/exec"
+	"path/filepath"
 	"runtime"
+	"strings"
 
 	"github.com/Compdeep/kaiju/sandbox"
 )
@@ -110,6 +112,72 @@ func WithWritable(ctx context.Context, dirs ...string) context.Context {
 func Writable(ctx context.Context) []string {
 	d, _ := ctx.Value(writableKey{}).([]string)
 	return d
+}
+
+// Folders is where a run's relative paths point. One value for every tool, so
+// a path means the same file to each of them and to the commands they run.
+type Folders struct {
+	// Work is the run's working directory: a relative path is read from it
+	// and a command starts in it.
+	Work string
+	// Root is the workspace that holds Work.
+	Root string
+	// Shared names folders at Root that a relative path starting with one of
+	// them means wherever Work is: uploads arrive as "uploads/<thread>/x", and
+	// the web interface reads what is written to them.
+	Shared []string
+}
+
+type foldersKey struct{}
+
+// WithFolders puts the run's folders on ctx.
+func WithFolders(ctx context.Context, f Folders) context.Context {
+	return context.WithValue(ctx, foldersKey{}, f)
+}
+
+// FoldersOf returns the folders WithFolders put on ctx, or none.
+func FoldersOf(ctx context.Context) Folders {
+	if ctx == nil {
+		return Folders{}
+	}
+	f, _ := ctx.Value(foldersKey{}).(Folders)
+	return f
+}
+
+// At is path as a full path: kept when absolute, read from Root when it starts
+// with a Shared folder, otherwise read from Work; "" is Work itself. With no
+// folder to read from it is path cleaned, or "" for "".
+func (f Folders) At(path string) string {
+	if filepath.IsAbs(path) {
+		return filepath.Clean(path)
+	}
+	base := f.Work
+	if f.Root != "" {
+		first, _, _ := strings.Cut(filepath.ToSlash(filepath.Clean(path)), "/")
+		for _, s := range f.Shared {
+			if first == s {
+				base = f.Root
+				break
+			}
+		}
+	}
+	if base == "" {
+		if path == "" {
+			return ""
+		}
+		return filepath.Clean(path)
+	}
+	return filepath.Join(base, path)
+}
+
+// At is path read from the run's folders (Folders.At), or from fallback when
+// the run names none, as for a tool used outside a run.
+func At(ctx context.Context, path, fallback string) string {
+	f := FoldersOf(ctx)
+	if f.Work == "" {
+		f = Folders{Work: fallback}
+	}
+	return f.At(path)
 }
 
 /*

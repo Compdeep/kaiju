@@ -19,14 +19,30 @@ import (
  * Archive creates or extracts archive files in zip and tar.gz formats.
  * desc: Tool for creating, extracting, and listing archive files with zip-slip protection on extraction.
  */
-type Archive struct{}
+type Archive struct {
+	// workspace is where a relative archive_path or dest is read from. The
+	// file tools read relative paths there, so the planner names an upload as
+	// "uploads/<thread>/x.xlsx"; archive opened it from the process's own
+	// directory instead and failed (chat 554d9311, 2026-12-20).
+	workspace string
+}
 
 /*
  * NewArchive creates a new Archive tool instance.
  * desc: Returns a zero-value Archive ready for use.
  * return: pointer to a new Archive
  */
-func NewArchive() *Archive { return &Archive{} }
+func NewArchive(workspace string) *Archive { return &Archive{workspace: workspace} }
+
+// at reads a relative path from the run's working directory, or from the
+// workspace outside a run (toolapi.At). Where a write may land is the step's
+// own check (toolapi), not this.
+func (a *Archive) at(ctx context.Context, p string) string {
+	if p == "" {
+		return p
+	}
+	return toolapi.At(ctx, p, a.workspace)
+}
 
 /*
  * Name returns the tool identifier.
@@ -116,6 +132,7 @@ func (a *Archive) ExecuteTyped(ctx context.Context, params map[string]any) (tool
 	if archivePath == "" {
 		return toolapi.ToolMessage{}, fmt.Errorf("archive: archive_path is required")
 	}
+	archivePath = a.at(ctx, archivePath)
 
 	format, _ := params["format"].(string)
 	if format == "" {
@@ -144,7 +161,7 @@ func (a *Archive) run(ctx context.Context, action, archivePath, format string, p
 		if dest == "" {
 			dest = "."
 		}
-		return archiveExtract(ctx, archivePath, dest, format)
+		return archiveExtract(ctx, archivePath, a.at(ctx, dest), format)
 	case "create":
 		filesRaw, _ := params["files"].([]any)
 		var files []string
@@ -156,10 +173,25 @@ func (a *Archive) run(ctx context.Context, action, archivePath, format string, p
 		if len(files) == 0 {
 			return toolapi.ToolMessage{}, fmt.Errorf("archive: files list is required for create")
 		}
-		return archiveCreate(ctx, archivePath, files, format)
+		return archiveCreate(ctx, archivePath, files, format, func(p string) string { return a.at(ctx, p) })
 	default:
 		return toolapi.ToolMessage{}, fmt.Errorf("archive: unknown action %q", action)
 	}
+}
+
+// entryName is a packed file's name in the archive: the name the file list gave
+// (given), not where it was read from (root, given read from the workspace),
+// so an archive made from "uploads/t/x.xlsx" does not carry the server's
+// directory layout. fpath is a file found under root.
+func entryName(given, root, fpath string) string {
+	if root == given {
+		return fpath
+	}
+	rel, err := filepath.Rel(root, fpath)
+	if err != nil {
+		return fpath
+	}
+	return filepath.Join(given, rel)
 }
 
 /*
@@ -445,7 +477,7 @@ func tally(count, skipped, refused int, wrote, no bool) (int, int, int) {
  * param: format - archive format ("zip" or "tar.gz")
  * return: confirmation message with archive path and file count, or error on failure
  */
-func archiveCreate(ctx context.Context, archivePath string, files []string, format string) (toolapi.ToolMessage, error) {
+func archiveCreate(ctx context.Context, archivePath string, files []string, format string, at func(string) string) (toolapi.ToolMessage, error) {
 	switch format {
 	case "zip":
 		out, err := toolapi.CreateForStep(ctx, archivePath, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0644)
@@ -456,7 +488,8 @@ func archiveCreate(ctx context.Context, archivePath string, files []string, form
 		zw := zip.NewWriter(out)
 		count := 0
 		for _, path := range files {
-			err := filepath.Walk(path, func(fpath string, info os.FileInfo, err error) error {
+			root := at(path)
+			err := filepath.Walk(root, func(fpath string, info os.FileInfo, err error) error {
 				if err != nil || info.IsDir() {
 					return err
 				}
@@ -467,7 +500,7 @@ func archiveCreate(ctx context.Context, archivePath string, files []string, form
 					return err
 				}
 				defer f.Close()
-				w, err := zw.Create(fpath)
+				w, err := zw.Create(filepath.ToSlash(entryName(path, root, fpath)))
 				if err != nil {
 					return err
 				}
@@ -509,7 +542,8 @@ func archiveCreate(ctx context.Context, archivePath string, files []string, form
 		tw := tar.NewWriter(gz)
 		count := 0
 		for _, path := range files {
-			err := filepath.Walk(path, func(fpath string, info os.FileInfo, err error) error {
+			root := at(path)
+			err := filepath.Walk(root, func(fpath string, info os.FileInfo, err error) error {
 				if err != nil || info.IsDir() {
 					return err
 				}
@@ -522,7 +556,7 @@ func archiveCreate(ctx context.Context, archivePath string, files []string, form
 				if err != nil {
 					return err
 				}
-				hdr.Name = fpath
+				hdr.Name = filepath.ToSlash(entryName(path, root, fpath))
 				if err := tw.WriteHeader(hdr); err != nil {
 					return err
 				}

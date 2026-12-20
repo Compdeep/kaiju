@@ -35,7 +35,7 @@ func TestAnEmptyRePlanIsRefused(t *testing.T) {
 	}})
 	model.answerNth("plan",
 		plan(step("process_list", "procs", nil)),
-		stubReply{Args: map[string]any{"answer": recalled, "steps": []any{}}},
+		stubReply{Args: map[string]any{"reply": recalled, "steps": []any{}}},
 	)
 
 	a := agentOnStub(t, model, tool)
@@ -117,7 +117,7 @@ func TestAGapOnlyRePlanIsRefused(t *testing.T) {
 	model.answerNth("plan",
 		plan(step("web_search", "look", nil)),
 		// the re-plan: one gap and nothing else
-		stubReply{Args: map[string]any{"answer": "cannot proceed", "steps": []map[string]any{
+		stubReply{Args: map[string]any{"reply": "cannot proceed", "steps": []map[string]any{
 			{"tool": "gap", "gap": "no tool here can reach that", "tag": "no_tool", "params": "{}"},
 		}}},
 	)

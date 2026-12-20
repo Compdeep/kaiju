@@ -1,6 +1,7 @@
 package api
 
 import (
+	"log"
 	"net/http"
 
 	"github.com/Compdeep/kaiju/agent/uploads"
@@ -112,5 +113,8 @@ func (a *API) handleDeleteUpload(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, err.Error(), http.StatusBadRequest)
 		return
 	}
+	// Logged so a later "file not found" can be explained: a deleted logo was
+	// reported missing with nothing to say why (chat 554d9311, 2026-12-20).
+	log.Printf("[uploads] deleted %s from session %s (user %s)", name, sid, claims.Username)
 	jsonResponse(w, map[string]string{"status": "deleted"}, http.StatusOK)
 }

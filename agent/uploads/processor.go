@@ -111,19 +111,19 @@ func New(ag *agent.Agent, executor *llm.Client) *Processor {
 }
 
 // SessionImageDataURIs returns every image a session has uploaded, each encoded
-// as a base64 data: URI ready to hand to a vision model. Empty on none/error.
+// as a base64 data: URI ready to hand to a vision model, and the file names in
+// the same order. Empty on none/error.
 // This is what makes an uploaded image "pinned": it's re-read each turn, so the
 // image stays visible across follow-up questions.
-func (p *Processor) SessionImageDataURIs(sessionID string) []string {
+func (p *Processor) SessionImageDataURIs(sessionID string) (out, names []string) {
 	if sessionID == "" {
-		return nil
+		return nil, nil
 	}
 	dir := filepath.Join(p.agent.Workspace(), "uploads", sessionID)
 	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
-	var out []string
 	for _, e := range entries {
 		if e.IsDir() {
 			continue
@@ -137,8 +137,9 @@ func (p *Processor) SessionImageDataURIs(sessionID string) []string {
 			continue
 		}
 		out = append(out, "data:"+mime+";base64,"+base64.StdEncoding.EncodeToString(data))
+		names = append(names, e.Name())
 	}
-	return out
+	return out, names
 }
 
 // Process runs the full pipeline for one upload: validate → write →

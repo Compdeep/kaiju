@@ -335,7 +335,15 @@ func debuggerSchema() llm.ToolDef {
 	}
 }
 
-func preflightSchema() llm.ToolDef {
+// withRecord adds task_record, for a run whose conversation keeps one: a closed
+// schema makes every property required, so a run with no record is not made
+// to write one.
+func preflightSchema(withRecord bool) llm.ToolDef {
+	record := ""
+	if withRecord {
+		record = `,
+					"task_record": ` + taskRecordSchema
+	}
 	// The context shape comes from PreflightContext, not from a copy written
 	// here — see PreflightContextSchema. It is the field that carries every URL,
 	// path and selector to a planner that cannot see the conversation, so a
@@ -372,10 +380,10 @@ func preflightSchema() llm.ToolDef {
 					"needs_synthesis": {
 						"type": "boolean",
 						"description": "True when the answer needs a written-up synthesis over gathered evidence: deep/multi-source research, a report or analysis, or 'build/flesh out/draft a section/document'. False for a single fact lookup, a yes/no, or a quick status check. When true, the run always ends with the aggregator (full synthesis) rather than a short reflector summary."
-					}
+					}%s
 				},
 				"required": ["intent", "context", "compute_mode"]
-			}`, groupEnum(), PreflightContextSchema())),
+			}`, groupEnum(), PreflightContextSchema(), record)),
 		},
 	}
 }

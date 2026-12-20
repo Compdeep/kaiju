@@ -14,16 +14,19 @@ func TestSafeJoin(t *testing.T) {
 		{"project/myapp/server.js", ""},
 		{"media/video.mp4", ""},
 		{"canvas/chart.png", ""},
-		{"blueprints/plan.md", ""},
-		{"project/../cmd/kaiju/main.go", "not in allowed zones"},
-		{"cmd/kaiju/main.go", "not in allowed zones"},
-		{"internal/agent/compute.go", "not in allowed zones"},
-		{".kaiju/sessions/x", "not in allowed zones"},
-		{"compute.py", "not in allowed zones"},
+		// The workspace is the user's own folder on the command line: its files
+		// are written, and the gate grades the change.
+		{"src/main.go", ""},
+		{"README.md", ""},
+		{"blueprints/plan.md", "keeps for itself"},
+		{"project/../sessions/x/worklog", "keeps for itself"},
+		{".kaiju/sessions/x", "keeps for itself"},
+		{"SOUL.md", "keeps for itself"},
+		{"skills/x/SKILL.md", "keeps for itself"},
 		{"/etc/passwd", "absolute paths"},
 		{"../../../etc/passwd", "escapes workspace"},
 		{"project", ""},
-		{"", "not in allowed zones"},
+		{"", "the workspace itself"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.rel, func(t *testing.T) {

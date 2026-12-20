@@ -199,7 +199,7 @@ type coderFileFacts struct {
  * desc: The first task file, because that is the one the write and the edits both
  *       target. Absent is a fact too — it is how creation is distinguished from
  *       editing, and it is reported rather than inferred from a silence.
- * param: graph - for the project prefix; may be nil.
+ * param: graph - for the working directory; may be nil.
  * param: taskFiles - the call's files; the first is the one that gets written.
  * param: tag - for the log line when a file exists and cannot be read.
  * return: the facts, with Exists false when there is nothing there.
@@ -208,10 +208,7 @@ func (a *Agent) coderFileFacts(graph *Graph, taskFiles []string, tag string) cod
 	if len(taskFiles) == 0 {
 		return coderFileFacts{}
 	}
-	target := taskFiles[0]
-	if !strings.HasPrefix(target, "/") && !strings.HasPrefix(target, a.projectPrefix(graph, taskFiles)) {
-		target = a.projectPrefix(graph, taskFiles) + target
-	}
+	target := a.workPath(graph, taskFiles[0])
 	facts := coderFileFacts{Path: target}
 
 	full, err := workspace.Resolve(a.cfg.Workspace, target)

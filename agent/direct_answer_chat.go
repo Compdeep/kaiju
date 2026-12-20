@@ -12,19 +12,20 @@ import (
 /*
  * writeDirectAnswerAsChat writes the reply to a turn the planner answered
  * without running anything, as the chat lane would have.
- * desc: Used when Config.DirectAnswerAsChat is on. The planner's own line is
- *       not passed on: it was written while planning, for the stage after it,
- *       and a request for a piece of writing came back as that one sentence
- *       reworded. The chat lane gets the conversation and the request, the
- *       turn's model, and the aggregator's thinking setting, and streams its
- *       reply to the session.
+ * desc: Used when Config.DirectAnswerAsChat is on. The chat lane gets the
+ *       conversation and the request, the turn's model, the aggregator's
+ *       thinking setting, and the planner's reply as what to say (ChatTurn.Say),
+ *       and streams its reply to the session. The reply is what to say, not the
+ *       answer itself: passed on as the answer, a request for a piece of
+ *       writing came back as that one sentence reworded.
  * param: ctx - the answer's context (the caller's, not the work's wall clock)
  * param: trigger - the turn
  * param: graph - the run's graph, for the trace row
+ * param: say - the planner's reply
  * return: the reply, and false when it could not be written, in which case the
  *         caller re-voices the planner's line as before.
  */
-func (a *Agent) writeDirectAnswerAsChat(ctx context.Context, trigger Trigger, graph *Graph) (string, bool) {
+func (a *Agent) writeDirectAnswerAsChat(ctx context.Context, trigger Trigger, graph *Graph, say string) (string, bool) {
 	query := chatQuery(trigger)
 	if strings.TrimSpace(query) == "" {
 		return "", false
@@ -41,6 +42,7 @@ func (a *Agent) writeDirectAnswerAsChat(ctx context.Context, trigger Trigger, gr
 		TriggerID: trigger.ID,
 		SessionID: trigger.SessionID,
 		Thinking:  wantOf(a.cfg.AggregatorReasoning),
+		Say:       say,
 	})
 	reply := strings.TrimSpace(res.Content)
 	if err != nil || reply == "" {

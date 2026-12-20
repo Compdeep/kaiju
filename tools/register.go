@@ -170,7 +170,7 @@ func Register(reg *toolapi.Registry, d Deps) ([]string, error) {
 	put(NewFileRead(d.Workspace))
 	put(NewFileWrite(WorkspaceDefault(d.Workspace)))
 	put(NewFileList(d.Workspace))
-	put(NewArchive())
+	put(NewArchive(d.Workspace))
 	put(NewOfficeExtract(d.Workspace))
 
 	// The host.

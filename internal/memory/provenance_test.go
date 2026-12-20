@@ -18,16 +18,16 @@ func TestProvenanceOfTellsAnAgentRunFromAChatTurn(t *testing.T) {
 	  {"id":"n5","type":"tool","state":"done","tag":"verify_intro_update","tool":"bash"},
 	  {"id":"n6","type":"reflection","state":"done","tag":"reflect"}
 	]`
-	if got := provenanceOf(agentRun); got != "file_read, edit_file, bash" {
-		t.Errorf("provenanceOf(agent run) = %q, want the tools in first-seen order, deduplicated", got)
+	if got := Provenance(agentRun); got != "file_read: done; edit_file: done; bash: done ×2" {
+		t.Errorf("Provenance(agent run) = %q, want each step in order, repeats folded", got)
 	}
 
 	chatTurn := `[
 	  {"id":"n0","type":"preflight","state":"done","tag":"reading the request"},
 	  {"id":"n1","type":"chat","state":"done","tag":"chat"}
 	]`
-	if got := provenanceOf(chatTurn); got != "" {
-		t.Errorf("provenanceOf(chat turn) = %q, want empty: it ran nothing", got)
+	if got := Provenance(chatTurn); got != "" {
+		t.Errorf("Provenance(chat turn) = %q, want empty: it ran nothing", got)
 	}
 }
 
@@ -44,8 +44,8 @@ func TestProvenanceOfSaysNothingWhenNothingIsKnown(t *testing.T) {
 		"wrong shape": `{"nodes":[]}`,
 		"empty array": "[]",
 	} {
-		if got := provenanceOf(trace); got != "" {
-			t.Errorf("provenanceOf(%s) = %q, want empty", name, got)
+		if got := Provenance(trace); got != "" {
+			t.Errorf("Provenance(%s) = %q, want empty", name, got)
 		}
 	}
 }
@@ -54,7 +54,34 @@ func TestProvenanceOfSaysNothingWhenNothingIsKnown(t *testing.T) {
 // not a named tool.
 func TestProvenanceOfCountsCompute(t *testing.T) {
 	trace := `[{"id":"n0","type":"compute","state":"done","tag":"write_the_patch"}]`
-	if got := provenanceOf(trace); got != "compute" {
-		t.Errorf("provenanceOf(compute) = %q, want compute", got)
+	if got := Provenance(trace); got != "compute: done" {
+		t.Errorf("Provenance(compute) = %q, want compute", got)
+	}
+}
+
+// What each step did, in the shapes the trace stores them (chat 554d9311,
+// 2026-12-20): the file an edit wrote, a command's exit code, why a step
+// failed. A skipped step never ran and is left out.
+func TestProvenanceOfSaysWhatEachStepDid(t *testing.T) {
+	trace := `[
+	  {"id":"n0","type":"executive","state":"resolved"},
+	  {"id":"n1","type":"tool","tool":"edit_file","state":"resolved","payload":{"code_path":"/w/project/s/ces_sender.py"}},
+	  {"id":"n2","type":"tool","tool":"bash","state":"resolved","payload":{"exit_code":0}},
+	  {"id":"n3","type":"tool","tool":"edit_file","state":"failed","err":"coder blocked: the test file was not supplied"},
+	  {"id":"n4","type":"tool","tool":"file_write","state":"resolved","payload":{"path":"/w/project/s/t.json"}},
+	  {"id":"n5","type":"tool","tool":"bash","state":"skipped","err":"skipped: needs n3"}
+	]`
+	want := "edit_file ces_sender.py: done; bash: exit 0; edit_file: failed (coder blocked: the test file was not supplied); file_write t.json: done"
+	if got := Provenance(trace); got != want {
+		t.Errorf("Provenance =\n %q\nwant\n %q", got, want)
+	}
+}
+
+// A planned turn with no steps did run: it ran nothing, and says so. A chat
+// turn says nothing (see above).
+func TestProvenanceOfAPlannedAnswer(t *testing.T) {
+	trace := `[{"id":"n0","type":"preflight","state":"resolved"},{"id":"n1","type":"executive","state":"resolved"}]`
+	if got := Provenance(trace); got != "no tools ran" {
+		t.Errorf("Provenance(planned answer) = %q, want \"no tools ran\"", got)
 	}
 }

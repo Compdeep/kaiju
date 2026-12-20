@@ -130,7 +130,7 @@ func (a *Agent) fireReflection(ctx context.Context, rNode *Node, graph *Graph,
 	// stopping, and the thing it most needs told is what is already in hand and
 	// unused — see edge_reframe.go. Placed in the prompt among the sections
 	// that change each round, not first: see reflectorPrompt.
-	brief := a.EdgeReFrame(ctx, graph, a.formatTrigger(trigger), ReframeToReflector)
+	brief := a.EdgeReFrame(ctx, graph, a.formatTrigger(trigger)+"\n\n"+taskSection(graph), ReframeToReflector)
 	sysPrompt = withReframeHook(sysPrompt, brief)
 	userPrompt := a.reflectorPrompt(graph, gateCtx, trigger, budgetLine, brief)
 
@@ -247,6 +247,10 @@ func (a *Agent) reflectorPrompt(graph *Graph, gateCtx *ContextResponse, trigger 
 	sb.WriteString("## Original Request\n\n")
 	sb.WriteString(a.formatTrigger(trigger))
 	sb.WriteString("\n\n")
+	// What the conversation asked for, kept between turns: done is judged
+	// against it. A goal line rebuilt from "make a change to it" was met by a
+	// docstring (chat 554d9311, 2026-12-20).
+	sb.WriteString(taskSection(graph))
 
 	// What the planner was working to, beside what the user said.
 	//

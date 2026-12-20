@@ -88,3 +88,19 @@ func TestHistoryProvenanceNoteIsEmptyOnAFirstTurn(t *testing.T) {
 		t.Errorf("a first turn was given a note: %q", note)
 	}
 }
+
+// The planner sees what each earlier turn ran beside its reply, so a reply that
+// misdescribes the work is next to the record of it.
+func TestThePlannerSeesWhatEachTurnRan(t *testing.T) {
+	got := prefixAssistantHistory([]llm.Message{
+		{Role: "user", Content: "edit it"},
+		{Role: "assistant", Content: "I have no editor.", Provenance: "edit_file ces_sender.py: done"},
+		{Role: "assistant", Content: "older reply"},
+	})
+	if want := "[Executive Kernel] [what this turn ran, from its record: edit_file ces_sender.py: done]\nI have no editor."; got[1].Content != want {
+		t.Errorf("assistant turn =\n%q\nwant\n%q", got[1].Content, want)
+	}
+	if got[2].Content != "[Executive Kernel] older reply" {
+		t.Errorf("a turn with no record got one: %q", got[2].Content)
+	}
+}

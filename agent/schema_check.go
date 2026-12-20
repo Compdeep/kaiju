@@ -53,7 +53,7 @@ func (a *Agent) StageSchemas() []StageSchema {
 		// branches: if every tool here can be carried, so can any selection.
 		"plan":         a.executivePlanSchema(a.registryToolNames()),
 		"route":        routeSchema(),
-		"preflight":    preflightSchema(),
+		"preflight":    preflightSchema(true),
 		"reflector":    reflectorSchema(),
 		"observer":     observerSchema(),
 		"group_review": groupReviewSchema(),

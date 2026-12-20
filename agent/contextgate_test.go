@@ -902,7 +902,9 @@ func TestNodeReturnsSource_Empty_ReturnsEmpty(t *testing.T) {
 // ── Source: workspace_tree ───────────────────────────────────────────────────
 
 func TestWorkspaceTreeSource(t *testing.T) {
-	gate, _, _, dir := newTestContextGate(t)
+	gate, _, _, ws := newTestContextGate(t)
+	// The conversation's own folder: the tree is the working directory's.
+	dir := filepath.Join(ws, "project", "test-session")
 	os.MkdirAll(filepath.Join(dir, "src"), 0755)
 	os.WriteFile(filepath.Join(dir, "src", "main.go"), []byte("package main"), 0644)
 	os.WriteFile(filepath.Join(dir, "README.md"), []byte("# project"), 0644)
@@ -920,7 +922,9 @@ func TestWorkspaceTreeSource(t *testing.T) {
 }
 
 func TestWorkspaceTreeSource_FocusDir(t *testing.T) {
-	gate, _, _, dir := newTestContextGate(t)
+	gate, _, _, ws := newTestContextGate(t)
+	// The conversation's own folder: the tree is the working directory's.
+	dir := filepath.Join(ws, "project", "test-session")
 	os.MkdirAll(filepath.Join(dir, "src", "components"), 0755)
 	os.MkdirAll(filepath.Join(dir, "docs"), 0755)
 	os.WriteFile(filepath.Join(dir, "src", "components", "App.jsx"), []byte("//"), 0644)

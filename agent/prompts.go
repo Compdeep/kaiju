@@ -245,9 +245,9 @@ Work where the work is.
 
 If the request names files or directories that already exist, the project root is the directory that holds them, and every path you emit — task_files, setup commands, execute commands, service workdirs, validators — is the real absolute path. Do not copy a file somewhere else to work on it, and do not invent a directory to hold work that already has a home.
 
-Only when there is nothing to work on yet — a new program, with no existing code named anywhere — choose a root under project/<name>/ based on the goal (e.g. project/kaiju_webapp/, project/data_pipeline/) and put every path under it.
+Only when there is nothing to work on yet — a new program, with no existing code named anywhere — choose a folder for it in the working directory (see "Where you are working"), named for the goal (e.g. kaiju_webapp/, data_pipeline/), and write every path relative to the working directory, starting with that folder. Setup commands, execute commands, service workdirs and validators all run in the working directory, so the same relative path means the same file in each.
 
-Either way, never use bare paths, and return the root you chose in the "project_root" field of your output.
+Either way, return the root you chose in the "project_root" field of your output.
 
 ## Process
 1. If existing blueprints or interfaces are provided below, extend don't rewrite.

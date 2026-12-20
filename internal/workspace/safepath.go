@@ -6,27 +6,32 @@ import (
 	"strings"
 )
 
-// AllowedZones lists workspace-relative subdirectories where agent-generated
-// files may land. Anything outside these zones is rejected by SafeJoin to
-// stop the agent from editing its own source tree (or any sibling project)
-// when running in CLI mode where workspace = cwd.
-var AllowedZones = []string{"project", "media", "canvas", "blueprints", "uploads"}
+// Protected names the workspace's own top-level entries that a step never
+// writes: kaiju's metadata folders (MetadataDir is the workspace on a server
+// and .kaiju/ on the command line), and the agent's own instructions and
+// skills. See workspace-plan.md.
+//
+// It replaced a list of the only folders a step could write, which on the
+// command line, where the workspace is the user's own folder, refused the
+// user's own files (src/main.go). Everything else in the workspace may be
+// written; a write outside it is graded by the gate.
+var Protected = []string{".kaiju", "blueprints", "sessions", "fetched", "output", "skills", "AGENTS.md", "SOUL.md", "USER.md"}
 
-// SafeJoin resolves relPath against workspace and verifies it falls inside
-// one of AllowedZones. Returns the cleaned absolute path or an error.
+// SafeJoin resolves relPath against workspace and refuses a path outside it
+// or in a Protected entry. Returns the cleaned absolute path or an error.
 //
 // Blocks:
 //   - absolute paths (/etc/passwd)
-//   - ../ escapes (project/../cmd/main.go → workspace/cmd/main.go, rejected)
-//   - writes at workspace root (compute.py → rejected, must be project/compute.py)
-//   - writes into anything not in AllowedZones (cmd/, internal/, .kaiju/, etc.)
+//   - ../ escapes (project/../../etc → rejected)
+//   - writes into a Protected entry (sessions/, .kaiju/, SOUL.md)
 //
-// This is the last line of defense against the planner/coder writing to the
-// agent's own infrastructure. Prompt-level rules alone have proven
-// insufficient — a coder step overwrote cmd/kaiju/main.go on 2026-04-18.
+// The last line of defence against a step writing kaiju's own state: prompt
+// rules alone did not hold (a coder step overwrote cmd/kaiju/main.go on
+// 2026-04-18, when the workspace was kaiju's source tree; that is the user's
+// folder on the command line now, and the gate grades a change to it).
 func SafeJoin(workspace, relPath string) (string, error) {
 	if filepath.IsAbs(relPath) {
-		return "", fmt.Errorf("absolute paths are not allowed (got %q) — use a workspace-relative path under %v", relPath, AllowedZones)
+		return "", fmt.Errorf("absolute paths are not allowed (got %q) — use a workspace-relative path", relPath)
 	}
 	if workspace == "" {
 		return "", fmt.Errorf("workspace is not configured")
@@ -44,12 +49,16 @@ func SafeJoin(workspace, relPath string) (string, error) {
 	}
 	rel = filepath.ToSlash(rel)
 
-	for _, zone := range AllowedZones {
-		if rel == zone || strings.HasPrefix(rel, zone+"/") {
-			return abs, nil
+	if rel == "." {
+		return "", fmt.Errorf("%q is the workspace itself, not a file in it", relPath)
+	}
+	first, _, _ := strings.Cut(rel, "/")
+	for _, p := range Protected {
+		if first == p {
+			return "", fmt.Errorf("%q is in %s, which kaiju keeps for itself; write somewhere else", relPath, p)
 		}
 	}
-	return "", fmt.Errorf("path not in allowed zones %v: %q lands at %q", AllowedZones, relPath, rel)
+	return abs, nil
 }
 
 // Within joins relPath onto root and refuses a result outside root.

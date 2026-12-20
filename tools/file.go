@@ -122,11 +122,7 @@ func (f *FileRead) ExecuteTyped(ctx context.Context, params map[string]any) (too
 	if path == "" {
 		return toolapi.ToolMessage{}, fmt.Errorf("file_read: path is required")
 	}
-	// Resolve relative paths against workspace
-	if !filepath.IsAbs(path) && f.workspace != "" {
-		path = filepath.Join(f.workspace, path)
-	}
-	path = filepath.Clean(path)
+	path = toolapi.At(ctx, path, f.workspace)
 
 	// Read in this program's own code, so no lock holds it: a local path, and
 	// below the level that reads every file only what the operating system
@@ -452,7 +448,7 @@ func (f *FileWrite) ExecuteTyped(ctx context.Context, params map[string]any) (to
 	}
 	// Where the write may land is the application's rule, not this tool's.
 	if f.where != nil {
-		safePath, safeErr := f.where(path)
+		safePath, safeErr := f.where(toolapi.At(ctx, path, ""))
 		if safeErr != nil {
 			return toolapi.ToolMessage{}, fmt.Errorf("file_write: %w", safeErr)
 		}
@@ -607,15 +603,9 @@ func (f *FileList) Execute(ctx context.Context, params map[string]any) (string, 
 func (f *FileList) ExecuteTyped(ctx context.Context, params map[string]any) (toolapi.ToolMessage, error) {
 	path, _ := params["path"].(string)
 	path = strings.TrimSpace(path)
-	if (path == "" || path == "." || path == "./") && f.workspace != "" {
-		path = f.workspace
-	} else if path == "" {
+	if path = toolapi.At(ctx, path, f.workspace); path == "" {
 		path = "."
-	} else if !filepath.IsAbs(path) && f.workspace != "" {
-		// Resolve relative paths against workspace
-		path = filepath.Join(f.workspace, path)
 	}
-	path = filepath.Clean(path)
 
 	// As file_read: a local path, and below the level that reads every file
 	// only a folder an ordinary account may list, checked on the open folder.

@@ -470,11 +470,7 @@ func (s *Service) start(ctx context.Context, params map[string]any) (toolapi.Too
 	if command == "" {
 		return toolapi.ToolMessage{}, fmt.Errorf("start: command is required")
 	}
-	if workdir == "" {
-		workdir = s.workspace
-	} else if !filepath.IsAbs(workdir) {
-		workdir = filepath.Join(s.workspace, workdir)
-	}
+	workdir = toolapi.At(ctx, workdir, s.workspace)
 
 	// Strip a redundant leading `cd <workdir>` when the planner set both
 	// workdir and an inline cd to the same place. The shell would resolve

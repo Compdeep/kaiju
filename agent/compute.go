@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Compdeep/kaiju/agent/llm"
+	"github.com/Compdeep/kaiju/agent/toolapi"
 	"github.com/Compdeep/kaiju/internal/workspace"
 )
 
@@ -248,86 +249,113 @@ func computeSessionID(g *Graph) string {
 	return g.SessionID
 }
 
-// projectPrefix returns the project root path: the conversation's own directory,
-// and under it the name the architect chose.
+// folders are a run's working directory and the workspace around it: where a
+// relative path in a tool parameter, in code a coder writes and in a run
+// command points, and where commands run (toolapi.Folders). On the command
+// line the working directory is the workspace, the folder kaiju was started
+// in. On a server it is the conversation's own folder,
+// <workspace>/project/<session>/, or the workspace for a run with no
+// conversation; a path starting with one of the workspace's shared folders is
+// read from the workspace. See workspace-plan.md.
 //
-//	project/<session>/<architect's name>/    a deep run that named a project
-//	project/<session>/                       every other run with a session
-//	project/                                 no session to name
-//
-// The conversation used to come LAST, after the architect's name and after the
-// common prefix of taskFiles. Which meant it applied only to runs that never
-// planned deeply: an architect returning "project/kaiju_webapp" put that
-// directory at the top, beside the per-conversation ones and belonging to none
-// of them. Two conversations asked for the same kind of thing, the model chose
-// the same name twice, and the second run's coder met files it had not written —
-// the same failure the per-conversation directory was added to stop, one level
-// up from where it was stopped.
-//
-// So the conversation is the root now and the architect names a directory inside
-// it. Nothing on disk moves; a run resuming a session written before this finds
-// its files where the paths stored with it say they are, since those paths are
-// carried whole rather than rebuilt.
-// Two cases return no prefix at all.
-//
-// In CLI mode the workspace IS the directory kaiju was started in, so a relative
-// path is already where the user meant. PathConfig has said "no project/ prefix"
-// about CLI mode since it was written and nothing implemented it: CLIMode was read
-// in format.go and at bootstrap and nowhere else, so a CLI run still had its files
-// put under project/<session>/ inside the very directory it was pointed at.
-//
-// And an absolute project root names a real place, so there is nothing to prepend.
-// Without this the two concatenate: project/<session>//srv/app/docs.
-func (a *Agent) projectPrefix(g *Graph, taskFiles []string) string {
-	if a.cfg.CLIMode {
-		return ""
-	}
-	if g != nil && strings.HasPrefix(g.ProjectRoot, "/") {
-		return ""
-	}
-	base := "project/"
-	if dir := threadDir(computeSessionID(g)); dir != "" {
-		base += dir + "/"
-	}
-	if g != nil && g.ProjectRoot != "" {
-		if name := projectName(g.ProjectRoot, base); name != "" {
-			return base + name + "/"
+// They replaced a prefix that compute alone put in front of relative paths,
+// while every other tool and every command read them from the workspace root:
+// a path read from the file tree was prefixed a second time, and an
+// architect's project was written in one folder and run in another.
+func (a *Agent) folders(g *Graph) toolapi.Folders {
+	ws := a.cfg.Workspace
+	f := toolapi.Folders{Work: ws, Root: ws, Shared: sharedFolders}
+	if ws != "" && !a.cfg.CLIMode {
+		if dir := threadDir(computeSessionID(g)); dir != "" {
+			f.Work = filepath.Join(ws, "project", dir)
 		}
-		// A root that is only the conversation's own directory, or only
-		// "project/", names nothing further — the base already is the answer.
-		return base
 	}
-	if root := rootFromTaskFiles(taskFiles, base); root != "" {
-		return root
-	}
-	return base
+	return f
 }
 
-// projectName reduces the architect's chosen root to the one directory it names
-// beneath base, or "" when it names none.
-//
-// The architect writes what it likes: "kaiju_webapp", "project/kaiju_webapp",
-// and — once it has been shown paths under the new layout — the whole
-// "project/<session>/kaiju_webapp". All three mean the same directory, and
-// splicing the base onto the last of them would repeat it.
-func projectName(root, base string) string {
-	name := strings.Trim(root, "/")
-	name = strings.TrimPrefix(name, strings.Trim(base, "/"))
-	name = strings.TrimPrefix(name, "/")
-	name = strings.TrimPrefix(name, "project/")
-	// Only the first segment. A root naming a file or a subdirectory inside the
-	// project still identifies the project by its first part.
-	if i := strings.Index(name, "/"); i >= 0 {
-		name = name[:i]
+// sharedFolders are the workspace folders every conversation reads by the same
+// path: uploads, the live canvas, media, and the conversations' own folders
+// under project/, so a path written before working directories still reads.
+var sharedFolders = []string{"uploads", "canvas", "media", "project"}
+
+// withFolders puts the run's folders on ctx for the tools, creating the working
+// directory when it is missing so a command can start there.
+func (a *Agent) withFolders(ctx context.Context, g *Graph) context.Context {
+	f := a.folders(g)
+	if f.Work == "" {
+		return ctx
 	}
-	return name
+	if err := os.MkdirAll(f.Work, 0o755); err != nil {
+		log.Printf("[dag] working directory %s: %v", f.Work, err)
+	}
+	return toolapi.WithFolders(ctx, f)
+}
+
+// environmentBlock tells a stage that writes paths where the run is working:
+// the working directory, this conversation's uploads by full path, the shared
+// folders, and the folders kaiju keeps for itself. One block for every such
+// stage, so each is told the same thing the tools do (toolapi.Folders). ""
+// when there is no workspace.
+//
+// Uploads are read from their folder every turn, not from the message: the
+// "[attached files]" lines are on the turn a file was attached and nowhere
+// after it.
+func (a *Agent) environmentBlock(g *Graph) string {
+	f := a.folders(g)
+	if f.Work == "" {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n## Where you are working\n\n")
+	fmt.Fprintf(&b, "Working directory: %s. A relative path in a tool parameter, in code and in a command is read from here, and every command runs here. ", f.Work)
+	fmt.Fprintf(&b, "A path starting with %s/ is read from the workspace, %s, instead. Any other location is named by its full path.\n",
+		strings.Join(f.Shared, "/, "), f.Root)
+	b.WriteString("- canvas/ shows HTML pages, charts and images live in the interface: put anything the person should see there.\n")
+	b.WriteString("- media/ holds downloaded images, video and audio.\n")
+	if dir := threadDir(computeSessionID(g)); dir != "" {
+		up := filepath.Join(f.Root, "uploads", dir)
+		if names := uploadNames(up); len(names) > 0 {
+			fmt.Fprintf(&b, "- Files the person uploaded in this conversation, in %s: %s\n", up, strings.Join(names, ", "))
+		}
+	}
+	fmt.Fprintf(&b, "- Kaiju keeps its own files in %s: never write there. A file in one of them is reached through the field of the step that produced it (full_content_path, output_path).\n",
+		strings.Join(workspace.Protected, ", "))
+	return b.String()
+}
+
+// uploadNames lists an upload folder's files, without the .meta.json and
+// .summary.md files the upload handler writes beside each one. At most 40.
+func uploadNames(dir string) []string {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil
+	}
+	var names []string
+	for _, e := range entries {
+		n := e.Name()
+		if e.IsDir() || strings.HasSuffix(n, ".meta.json") || strings.HasSuffix(n, ".summary.md") {
+			continue
+		}
+		if names = append(names, n); len(names) == 40 {
+			break
+		}
+	}
+	return names
+}
+
+// workPath is p read from the run's folders: a full path when there is a
+// workspace, p unchanged when it is absolute.
+func (a *Agent) workPath(g *Graph, p string) string {
+	if p == "" {
+		return p
+	}
+	return a.folders(g).At(p)
 }
 
 // threadDir reduces a session id to one path segment, or "" when there is
 // nothing safe to use. A caller with no session, or an id carrying anything
-// other than letters, digits, dash or underscore, keeps the shared directory
-// rather than having a path built out of a value that was never meant to name
-// one.
+// other than letters, digits, dash or underscore, gets the workspace rather
+// than a path built out of a value that was never meant to name one.
 func threadDir(sessionID string) string {
 	id := strings.TrimSpace(sessionID)
 	if id == "" {
@@ -341,36 +369,6 @@ func threadDir(sessionID string) string {
 		}
 	}
 	return id
-}
-
-// rootFromTaskFiles extracts the project root from task_files paths: the one
-// directory they all share beneath base. Returns "" when they do not agree on
-// one, or name none.
-//
-// base is passed in rather than assumed to be "project/" so that a set of paths
-// written under the conversation's directory —
-// "project/<session>/kaiju_webapp/src/main.jsx" — yields the project and not
-// the conversation. Read against a bare "project/" it would have stopped at the
-// session id and called that the project root.
-func rootFromTaskFiles(taskFiles []string, base string) string {
-	if len(taskFiles) == 0 {
-		return ""
-	}
-	rest := strings.TrimPrefix(taskFiles[0], base)
-	if rest == taskFiles[0] {
-		return "" // not under base at all
-	}
-	i := strings.Index(rest, "/")
-	if i <= 0 {
-		return "" // a file directly in base names no project
-	}
-	candidate := base + rest[:i] + "/"
-	for _, tf := range taskFiles[1:] {
-		if !strings.HasPrefix(tf, candidate) {
-			return ""
-		}
-	}
-	return candidate
 }
 
 func (a *Agent) computePlan(ctx context.Context, graph *Graph, goal, query string, ctxData any, wired bool,
@@ -407,6 +405,7 @@ func (a *Agent) computePlan(ctx context.Context, graph *Graph, goal, query strin
 	if block := formatInterfacesForPrompt(ifaces); block != "" {
 		userPrompt += "\n\n" + block
 	}
+	userPrompt += a.environmentBlock(graph)
 
 	// Architect's full context comes from ContextGate now: deep workspace scan,
 	// function map, existing blueprints, recent worklog, skill guidance. One
@@ -692,7 +691,7 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 		}
 		planBytes, err := os.ReadFile(blueprintRef)
 		if err != nil {
-			log.Printf("[dag] compute: blueprint_ref %q not found, falling back to latest", blueprintRef)
+			log.Printf("[dag] compute: blueprint_ref %q not found, coding without one", blueprintRef)
 			blueprintRef = ""
 		} else {
 			plan = string(planBytes)
@@ -701,21 +700,11 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 			log.Printf("[blueprint] touched %s (used by coder %s)", filepath.Base(blueprintRef), tag)
 		}
 	}
-	// Fallback: if no blueprint_ref provided or it failed, load the latest
-	// blueprint via ContextGate so the load goes through the same auditable
-	// path as every other prompt-context fetch.
-	if plan == "" && graph != nil && graph.Context != nil {
-		gateResp, gerr := graph.Context.Get(ctx, ContextRequest{
-			ReturnSources: Sources(Blueprint()),
-			MaxBudget:     16000,
-		})
-		if gerr != nil {
-			log.Printf("[blueprint] gate fallback failed for coder %s: %v", tag, gerr)
-		} else if bp := gateResp.Sources[SourceBlueprint]; bp != "" {
-			plan = bp
-			log.Printf("[blueprint] auto-loaded latest for coder %s (no explicit ref)", tag)
-		}
-	}
+	// No ref, no blueprint. Loading the session's latest instead handed a
+	// coder an hour-old debug plan for another job ("Do not change the
+	// sender"), and the coder refused the edit it was asked for (chat
+	// 554d9311, 2026-12-20). A blueprint written for this work is named on the
+	// step: by the architect, or by the debugger graft in the scheduler.
 
 	userPrompt := buildComputeUserPrompt(computePrompt{
 		Goal: goal, Query: query,
@@ -726,6 +715,7 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 	if lang != "" {
 		userPrompt += fmt.Sprintf("\n## Preferred Language\n%s\n", lang)
 	}
+	userPrompt += a.environmentBlock(graph)
 
 	// One declared request, built here, so every caller's contribution is laid out
 	// in one place instead of each appending its own sections. edit_file passes
@@ -886,9 +876,7 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 		if codeCtx != nil && len(codeCtx.taskFiles) > 0 {
 			destPath = codeCtx.taskFiles[0]
 		}
-		if !strings.HasPrefix(destPath, "/") && !strings.HasPrefix(destPath, a.projectPrefix(graph, codeCtx.taskFiles)) {
-			destPath = a.projectPrefix(graph, codeCtx.taskFiles) + destPath
-		}
+		destPath = a.workPath(graph, destPath)
 		codePath, safeErr := workspace.Resolve(a.cfg.Workspace, destPath)
 		if safeErr != nil {
 			return "", fmt.Errorf("compute edit rejected: %w", safeErr)
@@ -956,7 +944,6 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 		// exited 0. A step that reported success, a file with an error object in
 		// it, and nothing anywhere naming the missing variable.
 		if cmd, _ := result["execute"].(string); cmd != "" {
-			cmd = rewriteExecutePath(cmd, a.projectPrefix(graph, codeCtx.taskFiles))
 			if ctxPath := writeContextFile(a.cfg.MetadataDir, computeSessionID(graph), tag, ctxData); ctxPath != "" {
 				cmd = "KAIJU_CONTEXT=" + shQuote(ctxPath) + " " + cmd
 			}
@@ -1005,9 +992,7 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 		if probePath == "" {
 			probePath = fmt.Sprintf("%s_%d.txt", tag, ts)
 		}
-		if !strings.HasPrefix(probePath, "/") && !strings.HasPrefix(probePath, a.projectPrefix(graph, nil)) {
-			probePath = a.projectPrefix(graph, nil) + probePath
-		}
+		probePath = a.workPath(graph, probePath)
 		if guess := defaultExecuteFor(codeResp.Language, probePath, tag); guess != "" {
 			effectiveExecute = guess
 			codeResp.Execute = guess // surfaces to the result-assembly path below
@@ -1044,9 +1029,7 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 	if codeCtx != nil && len(codeCtx.taskFiles) > 0 {
 		destPath = codeCtx.taskFiles[0]
 	}
-	if !strings.HasPrefix(destPath, "/") && !strings.HasPrefix(destPath, a.projectPrefix(graph, codeCtx.taskFiles)) {
-		destPath = a.projectPrefix(graph, codeCtx.taskFiles) + destPath
-	}
+	destPath = a.workPath(graph, destPath)
 	codePath, safeErr := workspace.Resolve(a.cfg.Workspace, destPath)
 	if safeErr != nil {
 		return "", fmt.Errorf("compute write rejected: %w", safeErr)
@@ -1086,10 +1069,8 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 	//   2. coder-declared codeResp.Execute    (shallow mode, LLM knows runner)
 	//   3. language-based default              (fallback for common langs)
 	//
-	// All three go through rewriteExecutePath so the file path inside the
-	// command matches where we actually wrote the file (e.g. coder says
-	// "python3 compute.py" but we wrote to "project/compute.py" — the
-	// command needs the same prefix). Runs uniformly in CLI and web modes.
+	// A relative script in any of them is found because the command runs in
+	// the working directory the file was written under (workDir).
 	var execCmd string
 	switch {
 	case codeCtx != nil && codeCtx.execute != "":
@@ -1103,7 +1084,6 @@ func (a *Agent) computeCode(ctx context.Context, graph *Graph, goal, query strin
 		}
 	}
 	if execCmd != "" {
-		execCmd = rewriteExecutePath(execCmd, a.projectPrefix(graph, codeCtx.taskFiles))
 		// Expose the compute's context to the script at runtime. The coder's
 		// system prompt tells it to read $KAIJU_CONTEXT (path to a JSON file)
 		// instead of baking literals into the script — which was the source of
@@ -1307,35 +1287,6 @@ func mergeWiredParamsIntoContext(params map[string]any, ctxData any) any {
 	}
 }
 
-// rewriteExecutePath prepends prefix to a workspace-relative file path
-// inside an execute command. Handles the common case where the coder writes
-// "python3 compute.py" but the file was actually written to "project/compute.py"
-// — we patch the command so it finds the file.
-//
-// No-op if:
-//   - command doesn't start with a known interpreter (node, python, bash, sh)
-//   - the referenced path is already absolute (/...)
-//   - the referenced path already starts with prefix
-//   - the referenced path is a flag (-v, --help)
-func rewriteExecutePath(cmd, prefix string) string {
-	if prefix == "" || cmd == "" {
-		return cmd
-	}
-	for _, p := range []string{"node ", "python ", "python3 ", "sh ", "bash ", "npx "} {
-		if !strings.HasPrefix(cmd, p) {
-			continue
-		}
-		rest := strings.TrimPrefix(cmd, p)
-		if rest == "" || strings.HasPrefix(rest, "/") || strings.HasPrefix(rest, "-") || strings.HasPrefix(rest, prefix) {
-			return cmd
-		}
-		rewritten := p + prefix + rest
-		log.Printf("[dag] compute: rewriting execute path → %s", rewritten)
-		return rewritten
-	}
-	return cmd
-}
-
 // computeNoChange reports a write that did not change the file.
 //
 // The same `no_changes` result the empty-code case has returned all along, so
@@ -1366,11 +1317,11 @@ func (a *Agent) computeNoChange(graph *Graph, tag, destPath, reason string) (str
  * return: an absolute directory, or the workspace when nothing names one.
  */
 func (a *Agent) projectScanRoot(g *Graph, projectRoot string, tasks []computeWorkItem) string {
-	if strings.HasPrefix(projectRoot, "/") {
-		return projectRoot
+	if projectRoot != "" {
+		return a.workPath(g, projectRoot)
 	}
-	if g != nil && strings.HasPrefix(g.ProjectRoot, "/") {
-		return g.ProjectRoot
+	if g != nil && g.ProjectRoot != "" {
+		return a.workPath(g, g.ProjectRoot)
 	}
 	// The common directory of the absolute task files. One file gives its own
 	// directory; files in different trees give the deepest directory holding all
@@ -1386,7 +1337,7 @@ func (a *Agent) projectScanRoot(g *Graph, projectRoot string, tasks []computeWor
 	if common := commonDir(dirs); common != "" && common != "/" {
 		return common
 	}
-	return a.cfg.Workspace
+	return a.folders(g).Work
 }
 
 /*

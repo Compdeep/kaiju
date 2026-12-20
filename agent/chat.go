@@ -38,6 +38,11 @@ type ChatTurn struct {
 	// RecallTerms is what those messages were found by looking for, so the model
 	// is told what the search was and can judge a match that is not relevant.
 	RecallTerms []string
+	// Say is what the planner, which has the tools, wrote to tell the person
+	// when it planned no steps: an answer, a question, or why it will not or
+	// cannot do the work. This lane says it in its own voice and keeps its
+	// meaning. Empty for an ordinary chat turn.
+	Say string
 
 	// Thinking is whether this turn is worth reasoning about before it is
 	// answered: WantOn, WantOff, or WantAuto for no opinion, which leaves the
@@ -151,6 +156,7 @@ func (a *Agent) Converse(ctx context.Context, t ChatTurn) (ChatResult, error) {
 	} else {
 		messages = BuildMessagesWithHistory(system, t.Query, nil)
 	}
+	messages = withRecall(messages, sayBlock(t.Say))
 	if len(t.Images) > 0 && IsVisionModel(t.Model) {
 		llm.AttachImages(messages, t.Images)
 	}
@@ -180,6 +186,22 @@ func (a *Agent) Converse(ctx context.Context, t ChatTurn) (ChatResult, error) {
 	res.Tokens += resp.Usage.TotalTokens
 	res.Content = proseOf(resp)
 	return res, nil
+}
+
+// sayBlock is the planner's reply, given to this lane as what to say. Without
+// it the lane answered from the message alone and, told it has no tools, gave
+// "there is no editor" as the reason for work the planner had declined for
+// another (chat 554d9311, 2026-12-20). "" when there is none.
+func sayBlock(say string) string {
+	say = strings.TrimSpace(say)
+	if say == "" {
+		return ""
+	}
+	return "The planning stage, which has the tools, planned no steps for this message and wrote what to tell the person:\n\n" +
+		say + "\n\n" +
+		"Say this to the person in your own voice, changing the wording only for readability. Keep its meaning: " +
+		"keep every reason, limitation and refusal it gives, do not leave any out, give no other reason, " +
+		"and do not say that tools are unavailable unless it says so."
 }
 
 // historyProvenanceNote lists which recent turns ran tools, newest last, or returns
@@ -218,7 +240,7 @@ func historyProvenanceNote(history []llm.Message) string {
 		if found[i].back == 1 {
 			where = "the turn before this one"
 		}
-		fmt.Fprintf(&b, "- %s ran: %s\n", where, found[i].tools)
+		fmt.Fprintf(&b, "- %s: %s\n", where, found[i].tools)
 	}
 	b.WriteString("A turn not listed is one nothing is recorded for. That is not evidence it ran nothing, " +
 		"so do not describe it either way. These are other turns' actions, never this one's: you have no tools here.")

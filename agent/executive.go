@@ -23,15 +23,22 @@ import (
  * prefixAssistantHistory rewrites conversation history for the planner.
  * desc: Keeps user messages as-is. Prefixes assistant messages with
  *       "[Executive Kernel]" so the planner doesn't mistake aggregator/reflector
- *       prose for its own prior output and mimic the format.
+ *       prose for its own prior output and mimic the format, and with what that
+ *       turn's tools did, read from its trace (Provenance), when that is known.
+ *       A reply saying "I have no editor" was believed by later turns because
+ *       nothing beside it showed an edit had worked (chat 554d9311, 2026-12-20).
  */
 func prefixAssistantHistory(history []llm.Message) []llm.Message {
 	out := make([]llm.Message, 0, len(history))
 	for _, m := range history {
 		if m.Role == "assistant" {
+			prefix := "[Executive Kernel] "
+			if m.Provenance != "" {
+				prefix += "[what this turn ran, from its record: " + m.Provenance + "]\n"
+			}
 			out = append(out, llm.Message{
 				Role:    "assistant",
-				Content: "[Executive Kernel] " + m.Content,
+				Content: prefix + m.Content,
 			})
 		} else {
 			out = append(out, m)
@@ -754,27 +761,9 @@ func (a *Agent) executiveSystemPrompt(ctx context.Context, graph *Graph, relevan
 		}
 	}
 
-	// The workspace layout describes where compute puts what it builds, so
-	// it belongs with compute — see above.
-	if a.inFull(graph, relevant, computeToolName) {
-		sb.WriteString("\n## Workspace Layout\n")
-		sb.WriteString("- project/ — source code, application files\n")
-		sb.WriteString("- media/ — downloaded media (images, videos, audio). ALWAYS save downloads here, e.g. curl -o media/file.jpg.\n")
-		sb.WriteString("- blueprints/ — architecture blueprints (auto-managed by compute)\n")
-		sb.WriteString("- canvas/ — visual output that RENDERS LIVE in the UI (HTML pages, charts, images). Put any chart, plot, diagram, or interactive view here so the user actually SEES it.\n")
-		sb.WriteString("- uploads/<session-id>/ — user-uploaded attachments. When the query has an [attached files] preamble, the paths land here. Each file may have <name>.meta.json (preview) and <name>.summary.md (LLM summary) sidecars.\n")
-		// Written by tools rather than by a plan, and named here because a
-		// step that chains on one of them should reference the field that
-		// holds the path, not guess the path. Kept out of the list above:
-		// that list is the five zones a plan may WRITE to, and it mirrors
-		// internal/workspace.AllowedZones.
-		sb.WriteString("\nThese are written FOR you and are read-only. Never guess a path in them — reference the field of the step that produced it:\n")
-		sb.WriteString("- fetched/ — the whole page each web_fetch retrieved. Reach it through that step's `full_content_path`.\n")
-		sb.WriteString("- output/ — the whole output each bash command printed. Reach it through that step's `output_path`.\n")
-		sb.WriteString("- sessions/<session-id>/ — working files from earlier turns of a conversation. Not in the Current files list; name the path directly when an earlier turn's material is needed.\n")
-		// The workspace tree is not here: it changes as a run saves files, and
-		// it goes at the end of the request — see currentFiles.
-	}
+	// Where the run is working, for every plan, not only one that may use
+	// compute: a run reading an upload needs it as much as one writing code.
+	sb.WriteString(a.environmentBlock(graph))
 
 	// A ceiling stated on its own reads as an allowance to spend: every
 	// recorded plan on a 30-step ceiling came back with 30 or 31 steps, and
@@ -825,6 +814,34 @@ type ExecutiveConversationalError struct {
 	Planned bool
 }
 
+// replyOf is the planner's reply when it planned no steps, as the error that
+// carries it on, or nil when it wrote none. The reply may be an answer, a
+// question, or why the work asked for will not or cannot be planned; the
+// stage that writes to the person is given it as what to say, so a refusal
+// keeps its reason (chat 554d9311, 2026-12-20).
+func replyOf(reply string) *ExecutiveConversationalError {
+	reply = strings.TrimSpace(reply)
+	if reply == "" {
+		return nil
+	}
+	log.Printf("[dag] executive planned no steps and replied: %s", Text.TruncateLog(reply, 200))
+	return &ExecutiveConversationalError{Text: reply, Planned: true}
+}
+
+// replyInText is replyOf for a plan the model wrote as text instead of calling
+// plan(): parseExecutiveOutput reads only the steps, so the reply in the object
+// would be dropped. Nil unless the steps are empty and reply is set.
+func replyInText(raw string) *ExecutiveConversationalError {
+	var text struct {
+		Reply string            `json:"reply"`
+		Steps []json.RawMessage `json:"steps"`
+	}
+	if !TryParseLLMJSON(raw, &text) || len(text.Steps) > 0 {
+		return nil
+	}
+	return replyOf(text.Reply)
+}
+
 /*
  * Error returns the error message for ExecutiveConversationalError.
  * desc: Implements the error interface.
@@ -866,14 +883,14 @@ func (a *Agent) runExecutive(ctx context.Context, trigger Trigger, graph *Graph,
 var executivePlanSchemaTemplate = `{
 	"type": "object",
 	"properties": {
-		"answer": {
-			"type": "string",
-			"description": "Write \"\" unless steps is empty. It is only filled when the message genuinely requires no operation — see Planning completeness."
-		},
-		"intent": %s,
 		"steps": {
 			"type": "array",
 			"items": %s
+		},
+		"intent": %s,
+		"reply": {
+			"type": "string",
+			"description": "When no steps are planned, the message to communicate to the person. This may be an answer, a clarification request, or an explanation of why the requested work cannot or will not be planned. Otherwise empty."
 		}
 	},
 	"required": ["steps"]
@@ -944,10 +961,10 @@ func (a *Agent) executivePlanSchema(shown ...[]string) llm.ToolDef {
 			step = described
 		}
 	}
-	schema := json.RawMessage(fmt.Sprintf(executivePlanSchemaTemplate, intentProp, string(step)))
+	schema := json.RawMessage(fmt.Sprintf(executivePlanSchemaTemplate, string(step), intentProp))
 	// The outer object's own required list is "steps" and nothing else, which is
-	// a statement: answer is for a message that needs no operation at all, and
-	// intent can be inferred. Closed without that being honoured, answer became
+	// a statement: reply is for a plan with no steps, and
+	// intent can be inferred. Closed without that being honoured, reply became
 	// a required field with no empty value the model would use, so a plan came
 	// back with no steps and a paragraph of prose where the plan should be —
 	// three providers in six did exactly that. See llm.AuthoredRequired.
@@ -958,7 +975,7 @@ func (a *Agent) executivePlanSchema(shown ...[]string) llm.ToolDef {
 		Type: "function",
 		Function: llm.FunctionDef{
 			Name:        "plan",
-			Description: `Submit an execution plan. A step is {tool, params, tag, depends_on}, and params is an object holding that tool's own parameters. Example: {"steps":[{"tool":"web_search","params":{"query":"bitcoin price"},"tag":"find_price"}]}. Chaining — the second step REFERENCES the first by its tag, and that is the whole wiring: {"steps":[{"tool":"web_search","params":{"query":"news"},"tag":"find_news"},{"tool":"web_fetch","params":{"url":"${step.find_news.results.0.url}"},"tag":"read_news"}]}. Trivial: {"steps":[],"answer":"Paris."}`,
+			Description: `Submit an execution plan. A step is {tool, params, tag, depends_on}, and params is an object holding that tool's own parameters. Example: {"steps":[{"tool":"web_search","params":{"query":"bitcoin price"},"tag":"find_price"}]}. Chaining — the second step REFERENCES the first by its tag, and that is the whole wiring: {"steps":[{"tool":"web_search","params":{"query":"news"},"tag":"find_news"},{"tool":"web_fetch","params":{"url":"${step.find_news.results.0.url}"},"tag":"read_news"}]}. Trivial: {"steps":[],"reply":"Paris."}`,
 			Parameters:  schema,
 		},
 	}
@@ -970,7 +987,7 @@ func (a *Agent) executivePlanSchema(shown ...[]string) llm.ToolDef {
  */
 type executiveCallPayload struct {
 	Intent string     `json:"intent"`
-	Answer string     `json:"answer"`
+	Reply  string     `json:"reply"`
 	Steps  []PlanStep `json:"steps"`
 }
 
@@ -1434,7 +1451,7 @@ func recoverBareStepsArray(raw string, payload *executiveCallPayload) (bool, err
 func recoverStringEncodedSteps(raw string, payload *executiveCallPayload) (bool, error) {
 	var flex struct {
 		Intent string          `json:"intent"`
-		Answer string          `json:"answer"`
+		Reply  string          `json:"reply"`
 		Steps  json.RawMessage `json:"steps"`
 	}
 	if json.Unmarshal([]byte(raw), &flex) != nil {
@@ -1445,7 +1462,7 @@ func recoverStringEncodedSteps(raw string, payload *executiveCallPayload) (bool,
 		return false, nil
 	}
 	payload.Intent = flex.Intent
-	payload.Answer = flex.Answer
+	payload.Reply = flex.Reply
 	if err := ParseLLMJSON(stepsStr, &payload.Steps); err != nil {
 		return false, fmt.Errorf("steps is a string but not valid JSON: %w", err)
 	}
@@ -1716,7 +1733,12 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 	// One gate call for all runtime context the planner needs: worklog
 	// (system state) plus the tool index (signatures + output schemas so
 	// ${step.N.field} placeholders can be wired against correct result shapes).
+	// The task record goes beside the objective, not in it: the tool search
+	// ranks tools against the objective, and the record's facts are not tools.
 	userQuery := objective
+	if ts := taskSection(graph); ts != "" {
+		userQuery += "\n\n" + strings.TrimSpace(ts)
+	}
 	var toolIndex string
 	if graph != nil && graph.Context != nil {
 		gateResp, gerr := graph.Context.Get(ctx, plannerContextRequest(a, relevant))
@@ -1752,7 +1774,7 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 	// call per re-plan round.
 	if len(replanFrame) > 0 {
 		sysPromptN, userQuery = WithReframe(sysPromptN, userQuery,
-			a.EdgeReFrame(ctx, graph, objective,
+			a.EdgeReFrame(ctx, graph, objective+"\n\n"+taskSection(graph),
 				ReframeToPlanner))
 	}
 
@@ -2000,14 +2022,13 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 		// reply, which said plainly that no calculation had been performed.
 		if len(steps) == 0 && len(replanFrame) > 0 {
 			log.Printf("[dag] warning: the planner has no further step to add; the reflector had asked for more work, so the run stops here")
-			return nil, &ExecutiveNoMove{Answer: payload.Answer}
+			return nil, &ExecutiveNoMove{Answer: payload.Reply}
 		}
 		if len(steps) == 0 {
-			if payload.Answer != "" {
-				log.Printf("[dag] executive answered directly (no tools needed): %s", Text.TruncateLog(payload.Answer, 200))
-				return nil, &ExecutiveConversationalError{Text: payload.Answer, Planned: true}
+			if d := replyOf(payload.Reply); d != nil {
+				return nil, d
 			}
-			// Empty steps with no answer — fallback to direct LLM response
+			// Empty steps with no reply — fallback to direct LLM response
 			return nil, &ExecutiveConversationalError{}
 		}
 
@@ -2209,6 +2230,9 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 	log.Printf("[dag] executive (native) returned text instead of tool call: %s", Text.TruncateLog(raw, 200))
 
 	if len(raw) > 0 && (raw[0] == '[' || raw[0] == '{') {
+		if d := replyInText(raw); d != nil && len(replanFrame) == 0 {
+			return nil, d
+		}
 		isAuto := trigger.Intent() == gates.IntentAuto
 		steps, inferredIntent, parseErr := a.parseExecutiveOutput(raw, isAuto)
 		if parseErr == nil {
@@ -2242,7 +2266,7 @@ func (a *Agent) runExecutiveNative(ctx context.Context, trigger Trigger, graph *
 //
 // It stays a distinct outcome rather than an ordinary empty plan, because an
 // empty plan on a FIRST plan means something else entirely: a question that
-// needed no tools, whose answer is in Answer.
+// needed no tools, whose reply is in Reply.
 type ExecutiveNoMove struct {
 	// Answer is whatever the planner wrote instead of steps, which is usually a
 	// description of what is still missing. Empty when it wrote none.
@@ -3480,7 +3504,7 @@ func sortedCopy(names []string) []string {
  * return: the section with its heading, or "".
  */
 func (a *Agent) currentFiles(ctx context.Context, graph *Graph, relevant []string) string {
-	if graph == nil || graph.Context == nil || !a.inFull(graph, relevant, computeToolName) {
+	if graph == nil || graph.Context == nil {
 		return ""
 	}
 	// Depth 5 shows typical nested projects (e.g. workdir/project/<app>/<component>/src/<file>)

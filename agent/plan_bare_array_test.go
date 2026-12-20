@@ -21,8 +21,8 @@ func TestABareStepsArrayIsAdopted(t *testing.T) {
 	}
 	// The envelope is genuinely absent, not invented. Both readers of these
 	// fields already handle the zero value.
-	if p.Intent != "" || p.Answer != "" {
-		t.Errorf("a field the model did not send was filled in: intent=%q answer=%q", p.Intent, p.Answer)
+	if p.Intent != "" || p.Reply != "" {
+		t.Errorf("a field the model did not send was filled in: intent=%q reply=%q", p.Intent, p.Reply)
 	}
 }
 

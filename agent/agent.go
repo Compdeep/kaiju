@@ -65,6 +65,10 @@ type Trigger struct {
 	History       []llm.Message   `json:"history,omitempty"`        // conversation history
 	AggMode       int             `json:"agg_mode,omitempty"`       // 0=skip aggregator, 1=executor model (default), 2=reasoning model
 	ExecutionMode string          `json:"execution_mode,omitempty"` // per-request override: "chat", "auto" or "agent"
+	// TaskRecord is what the conversation has asked for, kept by the
+	// application between turns; nil keeps none (autonomous runs, the CLI).
+	// Preflight updates it in place. See taskrecord.go.
+	TaskRecord *TaskRecord `json:"-"`
 	// Per-request model routing (all optional; empty ⇒ configured default).
 	// Provider is a name in cfg.Providers; Model is that provider's model id.
 	// Heavy lane = executive/aggregator/reasoning; Light lane = the executor

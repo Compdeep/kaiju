@@ -84,7 +84,7 @@ func (t *VisionTool) ExecuteTyped(ctx context.Context, params map[string]any) (t
 		return toolapi.ToolMessage{}, fmt.Errorf("image_read: no vision model is configured on this instance")
 	}
 
-	path, err := t.resolve(raw)
+	path, err := t.resolve(ctx, raw)
 	if err != nil {
 		return toolapi.ToolMessage{}, err
 	}
@@ -111,14 +111,12 @@ func (t *VisionTool) ExecuteTyped(ctx context.Context, params map[string]any) (t
 
 // resolve keeps file access inside the workspace sandbox, mirroring file_read:
 // a relative path joins the workspace; an absolute path must live under it.
-func (t *VisionTool) resolve(p string) (string, error) {
+func (t *VisionTool) resolve(ctx context.Context, p string) (string, error) {
 	ws := t.agent.Workspace()
 	if ws == "" {
 		return p, nil
 	}
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(ws, p)
-	}
+	p = toolapi.At(ctx, p, ws)
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", err

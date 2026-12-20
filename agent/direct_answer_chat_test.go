@@ -21,7 +21,7 @@ func directAnswerModel(t *testing.T) *stubModel {
 	t.Helper()
 	model := newStubModel(t, map[string]stubReply{
 		"submit_preflight": {Args: map[string]any{"mode": "agent", "intent": "observe", "skills": []string{}}},
-		"plan":             {Args: map[string]any{"steps": []any{}, "answer": plannerDraft}},
+		"plan":             {Args: map[string]any{"steps": []any{}, "reply": plannerDraft}},
 		"":                 {Content: "the reply, written in full"},
 	})
 	return model
@@ -156,5 +156,50 @@ func TestWithCurrentTurn(t *testing.T) {
 	}
 	if len(recalled) != 2 {
 		t.Error("the caller's history was changed")
+	}
+}
+
+// The planner's reply, when it plans no steps, reaches the stage that writes to
+// the person as what to say, with the chat lane on or off. A refusal answered
+// as chat without it lost its reason, and a lane told it has no tools said
+// there was no editor (chat 554d9311, 2026-12-20).
+func TestPlannerReplyReachesTheWriter(t *testing.T) {
+	const reason = "I will not do this, because of X."
+	for _, asChat := range []bool{true, false} {
+		model := newStubModel(t, map[string]stubReply{
+			"submit_preflight": {Args: map[string]any{"mode": "agent", "intent": "observe", "skills": []string{}}},
+			"plan":             {Args: map[string]any{"steps": []any{}, "reply": reason}},
+			"":                 {Content: "the reply, written in full"},
+		})
+		a := agentOnStub(t, model)
+		a.cfg.DirectAnswerAsChat = asChat
+		res, _ := runCollecting(t, a)
+		if res.Outcome != "the reply, written in full" {
+			t.Errorf("chat lane %v: outcome = %q", asChat, res.Outcome)
+		}
+		if !model.wasShown("", 0, reason) {
+			t.Errorf("chat lane %v: the writer was not given the planner's reply", asChat)
+		}
+		if asChat && !model.wasShown("", 0, "keep every reason, limitation and refusal") {
+			t.Error("the chat lane was not told to keep the reply's meaning")
+		}
+	}
+}
+
+// A reply the planner wrote as text instead of a plan() call is read the same
+// way; a text plan with steps, or with no reply, is not one.
+func TestReplyInText(t *testing.T) {
+	if d := replyInText(`{"steps":[],"reply":"Not doing that, because of Y."}`); d == nil || !d.Planned || d.Text != "Not doing that, because of Y." {
+		t.Errorf("reply written as text = %+v", d)
+	}
+	for _, raw := range []string{
+		`{"steps":[{"tool":"file_read","params":{"path":"a"}}],"reply":"x"}`,
+		`{"steps":[],"reply":""}`,
+		`[{"tool":"file_read","params":{"path":"a"}}]`,
+		`not json`,
+	} {
+		if d := replyInText(raw); d != nil {
+			t.Errorf("%s read as a reply", raw)
+		}
 	}
 }

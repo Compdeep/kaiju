@@ -49,7 +49,7 @@ func TestTheAbstractImpactIsTheWorstCase(t *testing.T) {
 			{"action": "remove"},
 		}},
 		{"env_list", NewEnvList(), []map[string]any{{}}},
-		{"archive", NewArchive(), []map[string]any{{"action": "extract"}}},
+		{"archive", NewArchive(""), []map[string]any{{"action": "extract"}}},
 	}
 
 	for _, tc := range cases {

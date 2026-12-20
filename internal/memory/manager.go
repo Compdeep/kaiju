@@ -181,7 +181,7 @@ func (m *Manager) LoadHistory(ctx context.Context, sessionID string, maxMessages
 			Role:    dm.Role,
 			Content: content,
 			// What this turn ran, off its own trace. Empty when unknown.
-			Provenance: provenanceOf(dm.DAGTrace),
+			Provenance: Provenance(dm.DAGTrace),
 		})
 	}
 	return msgs, nil
@@ -205,7 +205,7 @@ func (m *Manager) LoadChatHistory(ctx context.Context, sessionID string, maxMess
 			msgs = append(msgs, llm.Message{
 				Role:       dm.Role,
 				Content:    dm.Content,
-				Provenance: provenanceOf(dm.DAGTrace),
+				Provenance: Provenance(dm.DAGTrace),
 			})
 		}
 	}

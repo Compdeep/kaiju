@@ -53,17 +53,18 @@ func TestNoPolicyWritesWhereItIsTold(t *testing.T) {
 	}
 }
 
-// The workspace policy refuses an absolute path, a parent-directory escape, and the
-// workspace root itself — the three refusals that were built into the tool.
+// The workspace policy refuses an absolute path, a parent-directory escape, and
+// kaiju's own folders (workspace.Protected). The user's own files are written:
+// on the command line the workspace is their folder (workspace-plan.md).
 func TestTheWorkspacePolicyStillRefusesWhatItAlwaysDid(t *testing.T) {
 	ws := t.TempDir()
 	where := ConfineToWorkspace(ws)
 
 	for _, path := range []string{
 		filepath.Join(t.TempDir(), "elsewhere.txt"), // absolute, outside
-		"../escaped.txt",    // out through the parent
-		"cmd/kaiju/main.go", // a directory the zones do not allow
-		"loose.txt",         // at the workspace root
+		"../escaped.txt",      // out through the parent
+		"sessions/s1/worklog", // kaiju's own metadata
+		".kaiju/state.json",   // kaiju's own metadata, on the command line
 	} {
 		if _, err := writeWith(t, where, path, "x", false); err == nil {
 			t.Errorf("the workspace policy allowed a write to %q", path)

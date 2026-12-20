@@ -14,7 +14,7 @@ import (
 // string. Everything before that last partial step is whole and was paid for.
 // Re-asking for a shorter plan re-derives it at seventeen thousand input tokens.
 func TestASalvagedPlanKeepsTheStepsThatFinished(t *testing.T) {
-	cut := `{"intent":"observe","answer":"","steps":[` +
+	cut := `{"intent":"observe","reply":"","steps":[` +
 		`{"tool":"file_read","tag":"pam","params":{"path":"/etc/pam.d/cron"}},` +
 		`{"tool":"get_process","tag":"proc","params":{"pid":1234}},` +
 		`{"tool":"file_read","tag":"shad","params":{"path":"/etc/sha`
@@ -54,7 +54,7 @@ func TestNothingIsSalvagedWhenNoStepFinished(t *testing.T) {
 // and there is nothing to repair — returning text here would put the salvage in
 // the path of every successful plan.
 func TestAWholePlanIsNotSalvaged(t *testing.T) {
-	whole := `{"intent":"observe","answer":"","steps":[{"tool":"file_read","tag":"pam","params":{}}]}`
+	whole := `{"intent":"observe","reply":"","steps":[{"tool":"file_read","tag":"pam","params":{}}]}`
 	if got := salvageTruncatedPlan(whole); got != "" {
 		t.Errorf("a complete plan was treated as cut: %q", got)
 	}
@@ -101,7 +101,7 @@ func TestAnEscapedQuoteDoesNotEndTheString(t *testing.T) {
 // The parser reaches the salvage on its own, so a cut reply arrives at the
 // caller as an ordinary plan rather than as a parse failure.
 func TestTheParserSalvagesWithoutBeingAsked(t *testing.T) {
-	cut := `{"intent":"observe","answer":"","steps":[` +
+	cut := `{"intent":"observe","reply":"","steps":[` +
 		`{"tool":"file_read","tag":"pam","params":{"path":"/etc/pam.d/cron"}},` +
 		`{"tool":"file_read","tag":"x","params":{"path":"/etc/sh`
 	var p executiveCallPayload

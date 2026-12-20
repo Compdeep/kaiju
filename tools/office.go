@@ -86,7 +86,7 @@ func (t *OfficeExtract) ExecuteTyped(ctx context.Context, params map[string]any)
 	if strings.TrimSpace(raw) == "" {
 		return toolapi.ToolMessage{}, fmt.Errorf("office_extract: 'path' is required")
 	}
-	path, err := t.resolve(raw)
+	path, err := t.resolve(ctx, raw)
 	if err != nil {
 		return toolapi.ToolMessage{}, err
 	}
@@ -451,13 +451,11 @@ func hasPrefix(zr *zip.Reader, prefix string) bool {
 
 // resolve keeps file access inside the workspace sandbox, mirroring pdf_extract:
 // a relative path joins the workspace; an absolute path must live under it.
-func (t *OfficeExtract) resolve(p string) (string, error) {
+func (t *OfficeExtract) resolve(ctx context.Context, p string) (string, error) {
 	if t.workspace == "" {
 		return p, nil
 	}
-	if !filepath.IsAbs(p) {
-		p = filepath.Join(t.workspace, p)
-	}
+	p = toolapi.At(ctx, p, t.workspace)
 	abs, err := filepath.Abs(p)
 	if err != nil {
 		return "", err

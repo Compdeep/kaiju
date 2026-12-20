@@ -316,6 +316,8 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 	// If you need memory inside a node, you are doing something wrong.
 	// Reach out to the architecture before adding any memory access path.
 	var memMgr *memory.Manager
+	var taskRecord *agent.TaskRecord
+	var taskTurnID int64
 	if req.SessionID != "" && userID != "" && a.db != nil {
 		memMgr = memory.New(a.db, a.llmClient, userID)
 		trigger.SessionID = req.SessionID
@@ -356,9 +358,23 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 		// below), but if persisted they sit in history forever and the agent
 		// re-reads the files on every later turn — even after the attachment is
 		// gone from the UI. Strip it so an attachment is scoped to the turn it's on.
-		if !regenerating {
-			memMgr.StoreMessage(req.SessionID, "user", stripAttachmentBlock(req.Query))
+		// The task record, for a turn the agent may plan; read before this
+		// turn's message is stored, so what it has not folded in is the
+		// earlier messages. turnID is this turn's own message.
+		var turnID int64
+		if regenerating {
+			if last, err := a.db.UserMessagesAfter(req.SessionID, 0, 1); err == nil && len(last) == 1 {
+				turnID = last[0].ID
+			}
 		}
+		if _, owned := a.db.GetSessionForUser(req.SessionID, userID); !chatLane && owned == nil {
+			taskRecord = a.loadTaskRecord(req.SessionID, turnID)
+			trigger.TaskRecord = taskRecord
+		}
+		if !regenerating {
+			turnID, _ = memMgr.StoreMessage(req.SessionID, "user", stripAttachmentBlock(req.Query))
+		}
+		taskTurnID = turnID
 	}
 	if req.Mode != "" {
 		// Unchecked, an unrecognised mode fails every comparison in turn and the
@@ -404,15 +420,22 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 	// the value the host persists per user for durable billing.
 	ctx = tokens.WithRun(tokens.WithPrincipal(ctx, userID))
 
-	// Vision routing. When the session has image uploads:
-	//   • if a vision model is configured/selected, the image question is
-	//     answered DIRECTLY by that model (no planner/tools) — so a tool-less
-	//     vision model like Qwen-VL works and images always reach a capable model.
-	//   • otherwise images ride the ctx and the agent attaches them to heavy-lane
-	//     calls only if the reasoning model itself supports vision.
-	var visionImgs []string
+	// Vision routing. When the session has image uploads they ride the ctx,
+	// named, so the router is told of them, and:
+	//   • if a vision model is configured/selected and the router calls the turn
+	//     a conversation, that model answers it DIRECTLY (no planner/tools) — so
+	//     a tool-less vision model like Qwen-VL works;
+	//   • otherwise the agent plans it, and attaches the images to heavy-lane
+	//     calls if the reasoning model supports vision.
+	// Every image turn used to go to the vision model unrouted, so "add the logo
+	// to the signature" was answered by a model with no tools (chat 554d9311,
+	// 2026-12-20).
+	var visionImgs, visionNames []string
 	if a.uploadProc != nil && req.SessionID != "" {
-		visionImgs = a.uploadProc.SessionImageDataURIs(req.SessionID)
+		visionImgs, visionNames = a.uploadProc.SessionImageDataURIs(req.SessionID)
+	}
+	if len(visionImgs) > 0 {
+		ctx = agent.WithVisionImages(ctx, visionImgs, visionNames...)
 	}
 
 	// Vision precedence over chat mode. A host marks plain conversation with
@@ -451,9 +474,6 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 		// on the ctx so the agent's heavy-lane calls attach them — matching the
 		// non-chat vision path below. Both flow through the one struct, not by hand.
 		trigger.History = history
-		if len(visionImgs) > 0 {
-			ctx = agent.WithVisionImages(ctx, visionImgs)
-		}
 		// Chat front door: the router (not tool presence) decides whether this turn
 		// needs the agent. An escalated run's tools come from the JWT grant scope on
 		// the trigger, not a per-chat list. Same routing for every surface.
@@ -496,13 +516,30 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if len(visionImgs) > 0 {
-		if vp, vm := a.resolveVision(req); vm != "" {
-			// Carry recent conversation so multi-turn image chats keep context —
-			// the chat lane loads this too, and a turn re-routed here from chat_mode
-			// (see the precedence guard above) would otherwise lose its history.
-			if memMgr != nil && len(trigger.History) == 0 && req.SessionID != "" {
-				trigger.History, _ = memMgr.LoadChatHistory(ctx, req.SessionID, 0)
+		vp, vm := a.resolveVision(req)
+		// Carry recent conversation so multi-turn image chats keep context —
+		// the chat lane loads this too, and a turn re-routed here from chat_mode
+		// (see the precedence guard above) would otherwise lose its history.
+		if vm != "" && memMgr != nil && len(trigger.History) == 0 && req.SessionID != "" {
+			trigger.History, _ = memMgr.LoadChatHistory(ctx, req.SessionID, 0)
+		}
+		// The request's own lane holds: chat mode stays a conversation and the
+		// vision model answers it; agent mode plans. Only a turn with a vision
+		// model and no lane chosen is routed, and the run then plans it without
+		// asking the router again.
+		lane := "agent"
+		switch {
+		case vm == "" || trigger.ExecutionMode == agent.ExecutionAgent:
+		case trigger.ExecutionMode == agent.ExecutionChat:
+			lane = "chat"
+		default:
+			lane = a.agent.Route(ctx, trigger.ID, req.Query, trigger.History)
+			if lane != "chat" {
+				trigger.ExecutionMode = agent.ExecutionAgent
 			}
+		}
+		log.Printf("[vision] %d image(s) %v, lane: %s", len(visionImgs), visionNames, lane)
+		if lane == "chat" {
 			visionSystem := agent.ComposeSystemPrompt(a.agent.SoulPrompt(), prompt.Vision)
 			msgs := agent.BuildMessagesWithHistory(visionSystem, req.Query, trigger.History)
 			llm.AttachImages(msgs, visionImgs)
@@ -523,11 +560,15 @@ func (a *API) handleExecute(w http.ResponseWriter, r *http.Request) {
 			jsonResponse(w, execResult(ctx, trigger.ID, content, 0, 1, int64(toks), elapsed), http.StatusOK)
 			return
 		}
-		ctx = agent.WithVisionImages(ctx, visionImgs)
 	}
 
 	result, err := a.agent.Kernel().SubmitSync(ctx, trigger)
 	elapsed := time.Since(start)
+	var trace []byte
+	if result != nil {
+		trace = result.Trace
+	}
+	a.saveTaskRecord(req.SessionID, taskRecord, trace, taskTurnID)
 
 	if err != nil {
 		// Contract: a query that can't complete MUST still report that it failed —

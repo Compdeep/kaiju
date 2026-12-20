@@ -186,9 +186,7 @@ func (g *Git) ExecuteTyped(ctx context.Context, params map[string]any) (toolapi.
 	}
 
 	cmd := toolapi.Command(ctx, "git", gitArgs...)
-	if path != "" {
-		cmd.Dir = path
-	}
+	cmd.Dir = toolapi.At(ctx, path, "")
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

@@ -879,10 +879,9 @@ func scanDir(root, rel string) (dirs []dirEntry, files []dirEntry) {
 			if err != nil {
 				continue
 			}
-			ext := strings.TrimPrefix(filepath.Ext(name), ".")
-			if binaryExts[ext] {
-				continue
-			}
+			// Every file by name, binary ones too: the tree lists, it does not
+			// read, and an uploaded image or spreadsheet left out of it could
+			// not be found after the turn it was attached on.
 			files = append(files, dirEntry{Rel: childRel, Size: info.Size()})
 		}
 	}

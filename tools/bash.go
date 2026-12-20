@@ -387,9 +387,7 @@ func (b *Bash) ExecuteTyped(ctx context.Context, params map[string]any) (toolapi
 		cmd = toolapi.Command(ctx, "sh", "-c", command)
 	}
 
-	if b.workDir != "" {
-		cmd.Dir = b.workDir
-	}
+	cmd.Dir = toolapi.At(ctx, "", b.workDir)
 	// Put command in its own process group so we can kill the entire tree
 	// (including backgrounded children like `npx vite &`) on timeout. How that is
 	// done differs by platform; see process_unix.go and process_windows.go.

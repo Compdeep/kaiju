@@ -2007,6 +2007,7 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 						Name   string `json:"name"`
 						PID    int    `json:"pid"`
 						Port   int    `json:"port"`
+						LogErr string `json:"log_err"`
 					}
 					// service now emits a ToolMessage envelope; the action payload
 					// (status/name/pid/port) is in Data.
@@ -2038,9 +2039,13 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 						}
 						// Health check: wait for service to initialize, then retry curl
 						// with backoff. On failure, dump the error log for diagnosis.
+						// The log path from the start result, which is absolute:
+						// bash runs in the conversation's working directory, where
+						// a relative .services/ is not.
+						errLog := "'" + strings.ReplaceAll(svcResult.LogErr, "'", `'\''`) + "'"
 						checkCmd := fmt.Sprintf(
-							"for i in 1 2 3; do sleep 5; BODY=$(curl -sf http://localhost:%s/ 2>/dev/null || curl -sf http://localhost:%s/health 2>/dev/null); if [ -n \"$BODY\" ]; then echo \"$BODY\" | head -5; exit 0; fi; done; echo '--- SERVICE ERROR LOG ---' && cat .services/%s.err.log 2>/dev/null | tail -30 && exit 1",
-							port, port, svcResult.Name)
+							"for i in 1 2 3; do sleep 5; BODY=$(curl -sf http://localhost:%s/ 2>/dev/null || curl -sf http://localhost:%s/health 2>/dev/null); if [ -n \"$BODY\" ]; then echo \"$BODY\" | head -5; exit 0; fi; done; echo '--- SERVICE ERROR LOG ---' && tail -30 %s 2>/dev/null; exit 1",
+							port, port, errLog)
 						if budget.TrySpawnNode("bash", false) {
 							healthNode := &Node{
 								Type:      NodeTool,

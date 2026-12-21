@@ -259,8 +259,10 @@ beside what replaces what goes.
   status `exited`, the exit code or signal and the time onto the record.
   `reapDead`'s pid check stays only for services a previous server started,
   which this one cannot wait on. `status` and `list` read the record.
-- S4, S6: the health check grafts only when a port is known, and drops the
-  name guess and the `cat` of the error log (the reflector reads logs through
-  `service logs`). The schema example names `service logs` only.
+- S4: the health check tails the absolute `log_err` from the start result,
+  so a failed check still shows why; the Holmes schema's bash example no
+  longer names a `.services/` path.
+- S6: the health check grafts only when a port is known, and drops the name
+  guess.
 - S5: `restart` starts from the record, so `auto_restart`, port and level
   carry over.

@@ -1410,12 +1410,12 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 						}
 					}
 					addressing := addressingByInvestigation[prevState.InvestigationCount]
-					_, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
+					mpID, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
 						comp.NodeID, prevState.InvestigationCount, prevState.Problem, rca, addressing, intent)
 					if err != nil {
 						log.Printf("[dag] holmes → microplanner dispatch failed: %v", err)
 						// Flag is cleared by the next reflection (Fix 4).
-					} else {
+					} else if mpID != "" {
 						inflight++
 					}
 					launchReady()
@@ -1440,11 +1440,11 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 						SuggestedStrategy: "Investigation halted: LLM budget exhausted before Holmes could converge. Fix planner should treat the named hypothesis as a working guess, not a proven cause.",
 					}
 					addressing := addressingByInvestigation[prevState.InvestigationCount]
-					if _, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
+					if mpID, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
 						comp.NodeID, prevState.InvestigationCount, prevState.Problem, rca, addressing, intent); err != nil {
 						log.Printf("[dag] holmes → microplanner dispatch (budget cap) failed: %v", err)
 						// Flag is cleared by the next reflection (Fix 4).
-					} else {
+					} else if mpID != "" {
 						inflight++
 					}
 					launchReady()
@@ -1460,10 +1460,10 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 						SuggestedStrategy: "Holmes emitted no actions and no conclusion — treat as guess.",
 					}
 					addressing := addressingByInvestigation[prevState.InvestigationCount]
-					if _, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
+					if mpID, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
 						comp.NodeID, prevState.InvestigationCount, prevState.Problem, rca, addressing, intent); err != nil {
 						log.Printf("[dag] holmes → microplanner dispatch failed: %v", err)
-					} else {
+					} else if mpID != "" {
 						inflight++
 					}
 					launchReady()
@@ -1496,10 +1496,10 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 						SuggestedStrategy: "Holmes proposed unrunnable actions — fix planner should treat hypothesis as a guess.",
 					}
 					addressing := addressingByInvestigation[prevState.InvestigationCount]
-					if _, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
+					if mpID, err := dispatchMicroplannerWithRCA(ctx, a, graph, budget, completionCh, trigger,
 						comp.NodeID, prevState.InvestigationCount, prevState.Problem, rca, addressing, intent); err != nil {
 						log.Printf("[dag] holmes → microplanner fallback dispatch failed: %v", err)
-					} else {
+					} else if mpID != "" {
 						inflight++
 					}
 					launchReady()

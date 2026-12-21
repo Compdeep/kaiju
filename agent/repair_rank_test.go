@@ -77,7 +77,7 @@ func TestRepairRunsAtComputeRankAndAbove(t *testing.T) {
 	}
 }
 
-// Declining is not failing. The caller increments inflight on a returned id and
+// Declining is not failing. The caller increments inflight on a non-empty id and
 // logs a dispatch failure on an error, so a guard that reported itself as an
 // error would show in the trace as a broken step rather than a decision.
 func TestSkippedRepairIsNotAnError(t *testing.T) {

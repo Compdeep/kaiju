@@ -1999,7 +1999,7 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 				}
 
 				// ── Auto-graft health check after service start ──
-				// When a service starts, graft a delayed curl check so the
+				// When a service starts on a port, graft a delayed curl check so the
 				// reflector has real evidence of whether it's actually listening.
 				if node.ToolName == "service" {
 					var svcResult struct {
@@ -2015,28 +2015,12 @@ func (a *Agent) runPlanAndSchedule(ctx context.Context, trigger Trigger, graph *
 					if msg, ok := toolapi.ParseToolMessage(comp.Result); ok {
 						svcSrc = string(msg.Data)
 					}
-					if json.Unmarshal([]byte(svcSrc), &svcResult) == nil && svcResult.Status == "started" {
-						// Determine port: prefer explicit port from service result,
-						// then try to extract from the original service command,
-						// then fall back to name-based heuristic.
-						port := ""
-						if svcResult.Port > 0 {
-							port = fmt.Sprintf("%d", svcResult.Port)
-						}
-						if port == "" {
-							// Try to extract port from the node's params (planner may have set it)
-							if p, ok := node.Params["port"].(float64); ok && p > 0 {
-								port = fmt.Sprintf("%d", int(p))
-							}
-						}
-						if port == "" {
-							// Heuristic from service name
-							if strings.Contains(svcResult.Name, "backend") || strings.Contains(svcResult.Name, "api") {
-								port = "4000"
-							} else {
-								port = "3000"
-							}
-						}
+					// Only a service started with a port is checked. Without one
+					// there is nothing to ask: a guessed port probed a program
+					// that serves nothing (an email sender in 554d9311) and
+					// reported the probe failed.
+					if json.Unmarshal([]byte(svcSrc), &svcResult) == nil && svcResult.Status == "started" && svcResult.Port > 0 {
+						port := fmt.Sprintf("%d", svcResult.Port)
 						// Health check: wait for service to initialize, then retry curl
 						// with backoff. On failure, dump the error log for diagnosis.
 						// The log path from the start result, which is absolute:

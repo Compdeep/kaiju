@@ -2450,7 +2450,6 @@ func (a *Agent) RunDAGSync(ctx context.Context, trigger Trigger) (*SyncResult, e
 	// Holmes can see prior failures, but the separator lets the reflector
 	// distinguish current vs stale evidence.
 	markRunStart(a.cfg.MetadataDir, trigger.SessionID)
-	rotateServiceLogs(a.cfg.Workspace)
 
 	graph, budget, cleanup := a.setupDAGPipeline(trigger, runID)
 	graph.shown.account = runTokensFrom(ctx)

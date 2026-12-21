@@ -13,7 +13,6 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
-	"sync"
 	"time"
 
 	"github.com/Compdeep/kaiju/agent/toolapi"
@@ -381,52 +380,6 @@ func readWorklog(workspace, sessionID string, maxLines int) string {
  *         - Errors/failures: 500 chars (need full context for debugging)
  *         - OK/resolved: 200 chars (just confirmation)
  */
-// rotating is held while one run is renaming the service logs. A second run
-// starting at the same moment waits for it.
-//
-// It used to skip, on the reasoning that the first run is already making the
-// logs fresh so there is nothing for the second to do. That is right about the
-// work and wrong about the guarantee: the second run returned while the first
-// was still part-way through the directory, and then read a log the first had
-// not moved yet — the previous run's output, in the run that rotation exists to
-// give fresh output to.
-//
-// Waiting costs a directory read and a few renames. The second run then finds
-// nothing left ending in .log and returns, which is the "nothing to do" the
-// skip was reaching for, arrived at after the work rather than instead of it.
-var rotating sync.Mutex
-
-// rotateServiceLogs rotates all service log files at the start of an investigation.
-// Old logs go to .prev so they're available for reference but don't pollute
-// the current run's diagnosis. Called once per investigation, not per service start.
-//
-// Several runs start at once on a busy node, so this waits for one already
-// rotating rather than returning while the directory is half moved — see
-// `rotating` above. When it returns, the logs are rotated.
-func rotateServiceLogs(workspace string) {
-	rotating.Lock()
-	defer rotating.Unlock()
-
-	logsDir := filepath.Join(workspace, ".services")
-	entries, err := os.ReadDir(logsDir)
-	if err != nil {
-		return
-	}
-	for _, e := range entries {
-		if e.IsDir() {
-			continue
-		}
-		name := e.Name()
-		// An already-rotated file is x.log.prev, which does not end in .log, so
-		// the one check covers it.
-		if strings.HasSuffix(name, ".log") {
-			src := filepath.Join(logsDir, name)
-			dst := src + ".prev"
-			os.Rename(src, dst)
-		}
-	}
-}
-
 // llmTimeFormat is the timestamp format used everywhere LLMs see timestamps.
 // Same format in worklog, gate context, blueprints, and prompts.
 //

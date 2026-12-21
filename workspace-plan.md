@@ -190,11 +190,18 @@ are reached by absolute path. Uploads do not move.
 
 ## Background services (reviewed 2026-12-21)
 
+Status: built 2026-12-21: S1 531f19b, S2 dd526da, S3 3ed9f23, S4 ad828cd,
+S5 d03a7fc, S6 4b7e4bf; end to end in `agent/service_endtoend_test.go`;
+`docs/service.md` describes the result. The drawing below is the code as
+found.
+
 Found from chat 554d9311: a sender started with `service` stopped after 140
 emails, and asked why, the run read "has written nothing to its logs" and
 "crashed" with no code, went to Holmes, and hung there (the hang is fixed in
 6a81fa4). The error line was on disk the whole time, in
 `.services/ces_sender_campaign.err.log.prev`.
+
+As found:
 
 ```
  run start (every chat turn)                    service tool (tools/service.go)

@@ -140,19 +140,3 @@ func treeIsAlive(pid int) bool {
 	err := syscall.Kill(-pid, 0)
 	return err == nil || err == syscall.EPERM
 }
-
-/*
- * reapProcess collects a child that has finished.
- *
- * A process started here and never waited on keeps its entry until this process exits.
- * That entry is still a member of its group, so without this the group reads as
- * occupied for the whole timeout and every stop takes as long as it is allowed to. A
- * process inherited from an earlier run is not our child; the error says so and there
- * is nothing to do about it, because it is collected elsewhere.
- *
- * param: pid - the child to collect.
- */
-func reapProcess(pid int) {
-	var status syscall.WaitStatus
-	_, _ = syscall.Wait4(pid, &status, syscall.WNOHANG, nil)
-}

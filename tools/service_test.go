@@ -126,6 +126,22 @@ func newTestService(t *testing.T) (*Service, string) {
 				_ = killProcessTree(r.PID)
 			}
 		}
+		// waitFor writes the registry when each process ends. Let it finish
+		// before the workspace is removed, or the removal races the write.
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			recs, _ := s.loadRegistry()
+			pending := false
+			for _, r := range recs {
+				if r.PID > 1 && r.Exit == "" {
+					pending = true
+				}
+			}
+			if !pending {
+				return
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
 	})
 	return s, ws
 }
@@ -166,5 +182,57 @@ func TestServiceOnANameThatIsNotRegistered(t *testing.T) {
 		if !strings.Contains(msg.Detail, "no-such-service") {
 			t.Errorf("%s does not name the service: %q", action, msg.Detail)
 		}
+	}
+}
+
+// A service that ends is collected, and how it ended is on its record.
+//
+// start used to release the process and never wait on it, so a command that
+// ended stayed a zombie under the server and its exit code was never read:
+// status said "crashed" and nothing more. A run asked why a sender stopped had
+// nothing to go on.
+func TestAServiceThatEndsSaysHowItEnded(t *testing.T) {
+	s, ws := newTestService(t)
+
+	msg, err := s.start(context.Background(), map[string]any{
+		"name": "sender", "command": "exit 3", "workdir": ws,
+	})
+	if err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	var started struct {
+		PID int `json:"pid"`
+	}
+	if err := json.Unmarshal(msg.Data, &started); err != nil {
+		t.Fatalf("read start payload: %v", err)
+	}
+
+	var status struct {
+		Exit     string `json:"exit"`
+		ExitedAt string `json:"exited_at"`
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		got, err := s.status(map[string]any{"name": "sender"})
+		if err != nil {
+			t.Fatalf("status: %v", err)
+		}
+		if err := json.Unmarshal(got.Data, &status); err != nil {
+			t.Fatalf("read status payload: %v", err)
+		}
+		if status.Exit != "" {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if status.Exit != "exit status 3" {
+		t.Errorf("status says the service ended with %q, want %q", status.Exit, "exit status 3")
+	}
+	if status.ExitedAt == "" {
+		t.Error("status gives no time the service ended")
+	}
+	if _, err := os.Stat(fmt.Sprintf("/proc/%d", started.PID)); err == nil {
+		t.Errorf("pid %d is still in the process table: the service was never collected "+
+			"and is a zombie under the server", started.PID)
 	}
 }

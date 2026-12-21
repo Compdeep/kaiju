@@ -8,6 +8,7 @@ import (
 	"log"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -323,6 +324,11 @@ type ServiceRecord struct {
 	Level    int  `json:"level,omitempty"`
 	Engine   bool `json:"engine,omitempty"`
 	Unlocked bool `json:"unlocked,omitempty"`
+	// Exit is how the process ended ("exit status 1", "signal: killed") and
+	// ExitedAt when, written by waitFor. Empty for a service still running and
+	// for one started by an earlier server, which this one cannot wait on.
+	Exit     string     `json:"exit,omitempty"`
+	ExitedAt *time.Time `json:"exited_at,omitempty"`
 }
 
 // restartContext starts a service again as it was first started.
@@ -444,7 +450,6 @@ func killGracefully(pid int, timeout time.Duration) error {
 	}
 	deadline := time.Now().Add(timeout)
 	for time.Now().Before(deadline) {
-		reapProcess(pid)
 		if !treeIsAlive(pid) {
 			return nil
 		}
@@ -564,7 +569,7 @@ func (s *Service) start(ctx context.Context, params map[string]any) (toolapi.Too
 		return toolapi.ToolMessage{}, fmt.Errorf("start process: %w", err)
 	}
 	pid := cmd.Process.Pid
-	_ = cmd.Process.Release() // don't hold a reaper reference
+	go s.waitFor(name, cmd)
 
 	level, _ := toolapi.LevelOf(ctx)
 	record := ServiceRecord{
@@ -606,6 +611,37 @@ func (s *Service) start(ctx context.Context, params map[string]any) (toolapi.Too
 		text += fmt.Sprintf(" on port %d", int(port))
 	}
 	return toolapi.ToolOK("service", text, result), nil
+}
+
+// waitFor collects the service when it ends and writes how it ended on its
+// record. Without it the command stayed a zombie under the server until the
+// server exited, and its exit code or signal was never read: status could only
+// say the pid was gone. A record another start has replaced (a different pid)
+// is left alone.
+func (s *Service) waitFor(name string, cmd *exec.Cmd) {
+	_ = cmd.Wait()
+	if cmd.ProcessState == nil {
+		return
+	}
+	at := time.Now().UTC()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, recs, idx, err := s.findRecord(name)
+	if err != nil || rec == nil || rec.PID != cmd.Process.Pid {
+		return
+	}
+	recs[idx].Exit = cmd.ProcessState.String()
+	recs[idx].ExitedAt = &at
+	_ = s.saveRegistry(recs)
+}
+
+// ended says how a process that is no longer running ended, when this server
+// saw it end; empty otherwise.
+func (r ServiceRecord) ended(alive bool) string {
+	if alive || r.Exit == "" || r.ExitedAt == nil {
+		return ""
+	}
+	return r.Exit + " at " + r.ExitedAt.Format(time.RFC3339)
 }
 
 func (s *Service) stop(params map[string]any) (toolapi.ToolMessage, error) {
@@ -697,21 +733,31 @@ func (s *Service) status(params map[string]any) (toolapi.ToolMessage, error) {
 	if status == "running" && !alive {
 		status = "crashed"
 	}
+	ended := rec.ended(alive)
+	how := ""
+	if ended != "" {
+		how = ", " + ended
+	}
+	data := map[string]any{
+		"name":       rec.Name,
+		"status":     status,
+		"pid":        rec.PID,
+		"alive":      alive,
+		"command":    rec.Command,
+		"workdir":    rec.Workdir,
+		"started_at": rec.StartedAt.Format(time.RFC3339),
+		"uptime_sec": int(time.Since(rec.StartedAt).Seconds()),
+		"log_out":    rec.LogOut,
+		"log_err":    rec.LogErr,
+	}
+	if ended != "" {
+		data["exit"] = rec.Exit
+		data["exited_at"] = rec.ExitedAt.Format(time.RFC3339)
+	}
 	return toolapi.ToolOK("service",
-		fmt.Sprintf("%s is %s (pid %d, up %ds): %s",
-			rec.Name, status, rec.PID, int(time.Since(rec.StartedAt).Seconds()), rec.Command),
-		map[string]any{
-			"name":       rec.Name,
-			"status":     status,
-			"pid":        rec.PID,
-			"alive":      alive,
-			"command":    rec.Command,
-			"workdir":    rec.Workdir,
-			"started_at": rec.StartedAt.Format(time.RFC3339),
-			"uptime_sec": int(time.Since(rec.StartedAt).Seconds()),
-			"log_out":    rec.LogOut,
-			"log_err":    rec.LogErr,
-		}), nil
+		fmt.Sprintf("%s is %s (pid %d, up %ds%s): %s",
+			rec.Name, status, rec.PID, int(time.Since(rec.StartedAt).Seconds()), how, rec.Command),
+		data), nil
 }
 
 func (s *Service) logs(params map[string]any) (toolapi.ToolMessage, error) {
@@ -785,6 +831,7 @@ func (s *Service) list() (toolapi.ToolMessage, error) {
 			"alive":      alive,
 			"command":    rec.Command,
 			"started_at": rec.StartedAt.Format(time.RFC3339),
+			"exit":       rec.ended(alive),
 		})
 	}
 	sort.Slice(out, func(i, j int) bool {
@@ -886,6 +933,8 @@ func (s *Service) OutputSchema() json.RawMessage {
 		`"uptime_sec":{"type":"integer","description":"seconds since it was started"},` +
 		`"log_out":{"type":"string","description":"path of the file its standard output is written to"},` +
 		`"log_err":{"type":"string","description":"path of the file its standard error is written to"},` +
+		`"exit":{"type":"string","description":"action=status: how the process ended (\"exit status 1\", \"signal: killed\"), when this server saw it end"},` +
+		`"exited_at":{"type":"string","format":"date-time","description":"action=status: when it ended, with exit"},` +
 		`"stdout":{"type":"string","description":"action=logs: the last lines of standard output"},` +
 		`"stderr":{"type":"string","description":"action=logs: the last lines of standard error"},` +
 		`"message":{"type":"string","description":"why nothing was done, when nothing was done"},` +
@@ -893,6 +942,7 @@ func (s *Service) OutputSchema() json.RawMessage {
 		`"services":{"type":"array","description":"action=list: one per registered service",` +
 		`"items":{"type":"object","properties":{` +
 		`"name":{"type":"string"},"status":{"type":"string"},"pid":{"type":"integer"},` +
-		`"alive":{"type":"boolean"},"command":{"type":"string"},"started_at":{"type":"string","format":"date-time"}}}}` +
+		`"alive":{"type":"boolean"},"command":{"type":"string"},"started_at":{"type":"string","format":"date-time"},` +
+		`"exit":{"type":"string","description":"how and when it ended, empty while running or when not seen"}}}}` +
 		`}}`)
 }

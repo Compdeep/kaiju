@@ -44,6 +44,10 @@ func listenerOnAnyPort(t *testing.T) (pid, port int, command string, stop func()
 		t.Fatalf("start a listener: %v", err)
 	}
 	pid = cmd.Process.Pid
+	// Collected when it ends, as waitFor collects a service, so a killed
+	// listener does not linger as a zombie that keeps its group looking alive.
+	exited := make(chan struct{})
+	go func() { _ = cmd.Wait(); close(exited) }()
 
 	// The port must actually be held, or nothing below means anything.
 	held := false
@@ -57,7 +61,7 @@ func listenerOnAnyPort(t *testing.T) (pid, port int, command string, stop func()
 	}
 	return pid, port, script, func() {
 		_ = killProcessTree(pid)
-		_, _ = cmd.Process.Wait()
+		<-exited
 	}
 }
 

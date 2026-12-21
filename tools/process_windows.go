@@ -157,14 +157,3 @@ func treeIsAlive(pid int) bool {
 	}
 	return processIsAlive(pid)
 }
-
-/*
- * reapProcess does nothing here.
- *
- * A finished process on unix keeps its entry until its parent collects it, and that
- * entry makes a group look occupied. Windows has no equivalent: a process that has
- * ended is gone, and only the handle remains, which is closed where it is opened.
- *
- * param: pid - unused.
- */
-func reapProcess(pid int) {}

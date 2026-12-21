@@ -187,3 +187,80 @@ are reached by absolute path. Uploads do not move.
    `project/<session>/`, as now: existing conversations keep working and
    conversations' files stay apart. The model can still work anywhere by
    absolute path; outside the workspace the gate grades it.
+
+## Background services (reviewed 2026-12-21)
+
+Found from chat 554d9311: a sender started with `service` stopped after 140
+emails, and asked why, the run read "has written nothing to its logs" and
+"crashed" with no code, went to Holmes, and hung there (the hang is fixed in
+6a81fa4). The error line was on disk the whole time, in
+`.services/ces_sender_campaign.err.log.prev`.
+
+```
+ run start (every chat turn)                    service tool (tools/service.go)
+ RunDAGSync  scheduler.go:2453                  one Service per server, cmd/kaiju/main.go:528
+   │                                              │
+   └─ rotateServiceLogs  agent/utils.go:406       ├─ start ──► .services/<name>.out.log  (O_TRUNC)
+        rename every .services/*.log                │          .services/<name>.err.log  (O_TRUNC)
+        to *.log.prev (overwrites old .prev)        │          sh -c <command>, own session, cwd = workdir
+                                                    │          cmd.Process.Release()  ── never waited on
+                                                    │          record → .services.json (pid, paths, status)
+                                                    │
+   kernel ◄── child exits ── stays a zombie         ├─ healthLoop, every 10 s ─► reapDead
+              exit code/signal never read           │     pid gone + no auto_restart → status "crashed"
+                                                    │     pid gone + auto_restart    → start again
+                                                    │
+                                                    ├─ status/list ─ "crashed" if pid gone, no code, no time
+                                                    ├─ logs ─ tails rec.LogOut / rec.LogErr (the .log paths)
+                                                    │         file missing → "has written nothing"
+                                                    ├─ stop  ─ killGracefully (group), reaps while waiting
+                                                    ├─ restart ─ stop + start
+                                                    └─ remove
+
+ other readers
+   contextgate serviceStateSource  reads .services.json (status only)
+   scheduler.go:2042 health check  bash: cat .services/<name>.err.log   (relative path)
+   stage_schemas.go:255 example    bash: cat .services/backend.err.log  (relative path)
+```
+
+### Issues
+
+S1. Every run renames every service log to `.prev` (`agent/utils.go:406`,
+    called at `agent/scheduler.go:2453`). `service logs` then reads a file
+    that is gone and says the service wrote nothing; a running service keeps
+    writing into the `.prev` file. Nothing reads `.prev`, and a second
+    rotation overwrites it. Left over from one run per alert (43ebddc, beside
+    `resetWorklog`, which d1987bb replaced with `markRunStart`); `start`
+    already empties both logs on every start, which is the stale-error
+    protection the rotation was for.
+S2. The exit status is never collected (`tools/service.go:567`,
+    `cmd.Process.Release()`). The command stays a zombie under the server and
+    its exit code or signal is lost.
+S3. "crashed" means only that the pid is gone (`:193`, `:698`, `:779`). A
+    clean exit, an error exit and a kill read the same, with no time of death.
+S4. Two relative `.services/` paths broke when bash moved to the working
+    directory (8c51a14): the health check at `agent/scheduler.go:2042` and the
+    example at `agent/stage_schemas.go:255` now look in
+    `project/<session>/.services/`.
+S5. `restart` drops `auto_restart` (`tools/service.go:669-676`), so after one
+    restart the health loop no longer brings the service back.
+S6. The health check guesses a port when none is given
+    (`agent/scheduler.go:2027-2033`): 4000 for a name with "backend" or "api",
+    otherwise 3000. In 554d9311 it curled `localhost:3000` for an email sender
+    and reported the probe failed.
+
+### Code: consolidate, remove
+
+Robustness and gap fixing, no new features. Fixes take code out; nothing new
+beside what replaces what goes.
+
+- S1: delete `rotateServiceLogs`, its mutex and its call (about 40 lines).
+- S2, S3: `cmd.Wait()` in a goroutine in place of `Release()`; it writes
+  status `exited`, the exit code or signal and the time onto the record.
+  `reapDead`'s pid check stays only for services a previous server started,
+  which this one cannot wait on. `status` and `list` read the record.
+- S4, S6: the health check grafts only when a port is known, and drops the
+  name guess and the `cat` of the error log (the reflector reads logs through
+  `service logs`). The schema example names `service logs` only.
+- S5: `restart` starts from the record, so `auto_restart`, port and level
+  carry over.

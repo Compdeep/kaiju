@@ -264,5 +264,6 @@ beside what replaces what goes.
   longer names a `.services/` path.
 - S6: the health check grafts only when a port is known, and drops the name
   guess.
-- S5: `restart` starts from the record, so `auto_restart`, port and level
-  carry over.
+- S5: `restart` passes the record's `auto_restart` on, as it already does the
+  port. The level stays the calling step's: starting at the record's level
+  could run the command above the step that asked for it.

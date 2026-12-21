@@ -268,3 +268,31 @@ func TestTheStatusWordSaysHowAServiceEnded(t *testing.T) {
 		}
 	}
 }
+
+// A restart keeps a service's auto_restart.
+//
+// restart started the service again from its command, workdir and port and
+// left auto_restart out, so after one restart the health loop no longer
+// brought the service back when it died.
+func TestARestartKeepsAutoRestart(t *testing.T) {
+	s, ws := newTestService(t)
+
+	if _, err := s.start(context.Background(), map[string]any{
+		"name": "web", "command": "sleep 300", "workdir": ws, "auto_restart": true,
+	}); err != nil {
+		t.Fatalf("start: %v", err)
+	}
+	if _, err := s.restart(context.Background(), map[string]any{"name": "web"}); err != nil {
+		t.Fatalf("restart: %v", err)
+	}
+	rec, _, _, err := s.findRecord("web")
+	if err != nil || rec == nil {
+		t.Fatalf("no record after restart: %v", err)
+	}
+	if !rec.AutoRestart {
+		t.Error("the restarted service lost auto_restart, so the health loop will not bring it back when it dies")
+	}
+	if _, err := s.stop(map[string]any{"name": "web"}); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+}

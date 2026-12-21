@@ -722,9 +722,10 @@ func (s *Service) restart(ctx context.Context, params map[string]any) (toolapi.T
 		return toolapi.ToolMessage{}, err
 	}
 	startParams := map[string]any{
-		"name":    name,
-		"command": rec.Command,
-		"workdir": rec.Workdir,
+		"name":         name,
+		"command":      rec.Command,
+		"workdir":      rec.Workdir,
+		"auto_restart": rec.AutoRestart,
 	}
 	if rec.Port > 0 {
 		startParams["port"] = float64(rec.Port)

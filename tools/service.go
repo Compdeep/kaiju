@@ -149,7 +149,7 @@ func pidRunsCommand(pid int, command string) bool {
 }
 
 // healthLoop polls registered services every 10 seconds and marks dead
-// ones as crashed. Only checks processes we started ourselves.
+// ones by how they ended (see state). Only checks processes we started ourselves.
 func (s *Service) healthLoop() {
 	ticker := time.NewTicker(10 * time.Second)
 	defer ticker.Stop()
@@ -169,7 +169,7 @@ func (s *Service) healthLoop() {
 func heldState(pid, port int) string { return fmt.Sprintf("%d:%d", pid, port) }
 
 // reapDead checks all registered services. Dead ones flagged AutoRestart are
-// respawned; the rest are marked crashed. This is what keeps a plugin's backing
+// respawned; the rest are marked by how they ended (see state). This is what keeps a plugin's backing
 // host (e.g. webreader) up on its own — the reason the reader stops silently
 // today is that nothing brought its process back.
 func (s *Service) reapDead() {
@@ -191,8 +191,8 @@ func (s *Service) reapDead() {
 			continue
 		}
 		if !recs[i].AutoRestart {
-			log.Printf("[service] %s (pid %d) detected dead, marking crashed", recs[i].Name, recs[i].PID)
-			recs[i].Status = "crashed"
+			recs[i].Status = recs[i].state(false)
+			log.Printf("[service] %s (pid %d) detected dead, marking %s", recs[i].Name, recs[i].PID, recs[i].Status)
 			changed = true
 			continue
 		}
@@ -218,8 +218,8 @@ func (s *Service) reapDead() {
 		if time.Since(recs[i].StartedAt) < minUptime {
 			s.crashes[recs[i].Name]++
 			if s.crashes[recs[i].Name] >= maxFastCrashes {
-				log.Printf("[service] %s crashed %d× within %s of starting — giving up auto-restart", recs[i].Name, s.crashes[recs[i].Name], minUptime)
-				recs[i].Status = "crashed"
+				log.Printf("[service] %s died %d× within %s of starting — giving up auto-restart", recs[i].Name, s.crashes[recs[i].Name], minUptime)
+				recs[i].Status = recs[i].state(false)
 				recs[i].AutoRestart = false
 				changed = true
 				continue
@@ -313,7 +313,7 @@ type ServiceRecord struct {
 	Port        int       `json:"port,omitempty"`
 	PID         int       `json:"pid"`
 	StartedAt   time.Time `json:"started_at"`
-	Status      string    `json:"status"` // running | stopped | crashed
+	Status      string    `json:"status"` // running | stopped | exited | crashed | ended; see state
 	LogOut      string    `json:"log_out"`
 	LogErr      string    `json:"log_err"`
 	AutoRestart bool      `json:"auto_restart,omitempty"` // health loop respawns this on crash
@@ -644,6 +644,25 @@ func (r ServiceRecord) ended(alive bool) string {
 	return r.Exit + " at " + r.ExitedAt.Format(time.RFC3339)
 }
 
+// state is the service's status word, decided here and nowhere else.
+// running: the process is there. stopped: stop ended it. exited: it ended
+// with exit status 0. crashed: it ended with another status or a signal.
+// ended: it is gone and how is not known, because an earlier server started it
+// and only that server could have waited on it.
+func (r ServiceRecord) state(alive bool) string {
+	if alive || r.Status == "stopped" {
+		return r.Status
+	}
+	switch r.Exit {
+	case "":
+		return "ended"
+	case "exit status 0":
+		return "exited"
+	default:
+		return "crashed"
+	}
+}
+
 func (s *Service) stop(params map[string]any) (toolapi.ToolMessage, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -729,10 +748,7 @@ func (s *Service) status(params map[string]any) (toolapi.ToolMessage, error) {
 			"no service named %q is registered here", name)), nil
 	}
 	alive := processIsAlive(rec.PID)
-	status := rec.Status
-	if status == "running" && !alive {
-		status = "crashed"
-	}
+	status := rec.state(alive)
 	ended := rec.ended(alive)
 	how := ""
 	if ended != "" {
@@ -820,10 +836,7 @@ func (s *Service) list() (toolapi.ToolMessage, error) {
 	out := make([]map[string]any, 0, len(recs))
 	for _, rec := range recs {
 		alive := processIsAlive(rec.PID)
-		status := rec.Status
-		if status == "running" && !alive {
-			status = "crashed"
-		}
+		status := rec.state(alive)
 		out = append(out, map[string]any{
 			"name":       rec.Name,
 			"status":     status,
@@ -922,10 +935,10 @@ func (s *Service) OutputSchema() json.RawMessage {
 	return toolapi.EnvelopeSchema(`{"type":"object",` +
 		`"description":"Which keys are present depends on the action. status, name: every action. services, count: list. stdout, stderr: logs. uptime_sec, alive, workdir: status.",` +
 		`"properties":{` +
-		`"status":{"type":"string","description":"started, already_running, stopped, already_stopped, running or crashed"},` +
+		`"status":{"type":"string","description":"started, already_running, already_stopped; or the service's state: running; stopped (stop ended it); exited (ended with exit status 0); crashed (ended with another status or a signal, see exit); ended (gone, how not known: an earlier server started it)"},` +
 		`"name":{"type":"string","description":"the service"},` +
 		`"pid":{"type":"integer","description":"the process running it"},` +
-		`"alive":{"type":"boolean","description":"whether that process exists now, which is how a crashed service is told from a running one"},` +
+		`"alive":{"type":"boolean","description":"whether that process exists now, which is how a service that has ended is told from a running one"},` +
 		`"command":{"type":"string","description":"the command line it was started with"},` +
 		`"workdir":{"type":"string","description":"the directory it runs in"},` +
 		`"port":{"type":"integer","description":"the port it was started on, when one was given"},` +

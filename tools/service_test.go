@@ -208,6 +208,7 @@ func TestAServiceThatEndsSaysHowItEnded(t *testing.T) {
 	}
 
 	var status struct {
+		Status   string `json:"status"`
 		Exit     string `json:"exit"`
 		ExitedAt string `json:"exited_at"`
 	}
@@ -225,6 +226,9 @@ func TestAServiceThatEndsSaysHowItEnded(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
+	if status.Status != "crashed" {
+		t.Errorf("status word is %q, want crashed for a non-zero exit", status.Status)
+	}
 	if status.Exit != "exit status 3" {
 		t.Errorf("status says the service ended with %q, want %q", status.Exit, "exit status 3")
 	}
@@ -234,5 +238,33 @@ func TestAServiceThatEndsSaysHowItEnded(t *testing.T) {
 	if _, err := os.Stat(fmt.Sprintf("/proc/%d", started.PID)); err == nil {
 		t.Errorf("pid %d is still in the process table: the service was never collected "+
 			"and is a zombie under the server", started.PID)
+	}
+}
+
+// The status word says how a service ended, not only that its pid is gone.
+//
+// Every end read "crashed": a script that finished, one that failed and one
+// that was killed looked the same.
+func TestTheStatusWordSaysHowAServiceEnded(t *testing.T) {
+	cases := []struct {
+		rec   ServiceRecord
+		alive bool
+		want  string
+	}{
+		{ServiceRecord{Status: "running"}, true, "running"},
+		{ServiceRecord{Status: "stopped", Exit: "signal: terminated"}, false, "stopped"},
+		{ServiceRecord{Status: "running", Exit: "exit status 0"}, false, "exited"},
+		{ServiceRecord{Status: "running", Exit: "exit status 1"}, false, "crashed"},
+		{ServiceRecord{Status: "running", Exit: "signal: killed"}, false, "crashed"},
+		// Started by an earlier server: nothing here could wait on it.
+		{ServiceRecord{Status: "running"}, false, "ended"},
+		// reapDead saved a word before waitFor wrote the exit; the exit wins.
+		{ServiceRecord{Status: "ended", Exit: "exit status 0"}, false, "exited"},
+	}
+	for _, c := range cases {
+		if got := c.rec.state(c.alive); got != c.want {
+			t.Errorf("status %q, exit %q, alive %v: got %q, want %q",
+				c.rec.Status, c.rec.Exit, c.alive, got, c.want)
+		}
 	}
 }
